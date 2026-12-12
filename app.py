@@ -1556,24 +1556,56 @@ def api_users():
             return jsonify({"error": "Username is required."}), 400
         if get_user(username):
             return jsonify({"error": "User ID already exists."}), 400
-        pwd = data.get("password") or secrets.token_urlsafe(10)
+        pwd = (data.get("password") or "").strip() or secrets.token_urlsafe(10)
+        full_name = (data.get("full_name") or username).strip()
+        campus_scope = (data.get("campus_scope") or "").strip()
         created = create_user(
             username=username,
             email=email,
-            full_name=data.get("full_name") or username,
+            full_name=full_name,
             role_key=target_role,
             password=pwd,
-            campus_scope=data.get("campus_scope") or "",
+            campus_scope=campus_scope,
             status=data.get("status") or "active",
             must_change_password=bool(data.get("must_change_password", True)),
             two_factor_enabled=bool(data.get("two_factor_enabled", target_role in ("admin", "super_admin"))),
             created_by=ctx["username"],
         )
         _audit("user_created", "user", username, after_state=target_role)
+
+        email_sent = False
+        email_note = ""
+        if _is_valid_email(email):
+            role_obj = get_role(target_role) or {}
+            role_title = role_obj.get("display_name") or target_role
+            base_url = request.host_url.rstrip("/")
+            scope_line = f"Assigned Campus: {campus_scope}. " if campus_scope else ""
+            plain_body, html_body = _build_official_system_letter(
+                heading="Welcome to HackerRank OfferLetter Studio — Official Account Credentials",
+                recipient_name=full_name,
+                paragraphs=[
+                    f"An administrator ({ctx['username']}) has provisioned your OfferLetter Studio account with role: {role_title}. {scope_line}",
+                    f"Sign in using User ID '{username}' and the temporary password below. For security, you will be asked to set your own permanent password upon first sign-in.",
+                ],
+                code_label=f"User ID: {username} · Temporary Password",
+                code_value=pwd,
+                action_label="Sign In to Studio",
+                action_url=f"{base_url}/login",
+            )
+            email_sent, email_note = _send_system_email(
+                email,
+                "Your HackerRank OfferLetter Studio Account & Temporary Password",
+                plain_body,
+                body_html=html_body,
+                smtp_payload=data.get("smtp") or {},
+            )
+        else:
+            email_note = "No valid email provided for user."
+
         out = dict(created)
         out.pop("password_hash", None)
         out.pop("totp_secret", None)
-        return jsonify({"user": out})
+        return jsonify({"user": out, "email_sent": email_sent, "email_note": email_note})
 
     username = (data.get("username") or "").strip()
     user = get_user(username)
@@ -1587,13 +1619,42 @@ def api_users():
         user["campus_scope"] = (data.get("campus_scope") or "").strip()
     if "status" in data and data["status"] in ("active", "disabled"):
         user["status"] = data["status"]
-    if data.get("new_password"):
-        user["password_hash"] = generate_password_hash(data["new_password"])
+
+    email_sent = False
+    email_note = ""
+    new_pwd = (data.get("new_password") or "").strip()
+    if new_pwd:
+        user["password_hash"] = generate_password_hash(new_pwd)
         user["must_change_password"] = bool(data.get("must_change_password", True))
         user["session_version"] = int(user.get("session_version") or 1) + 1
     upsert_user_record(user)
+
+    if new_pwd and _is_valid_email(user.get("email", "")):
+        base_url = request.host_url.rstrip("/")
+        plain_body, html_body = _build_official_system_letter(
+            heading="Official Password Reset Dispatch",
+            recipient_name=user.get("full_name") or user["username"],
+            paragraphs=[
+                f"Administrator ({ctx['username']}) has updated the temporary password for User ID '{user['username']}'.",
+                "Sign in using the temporary password below; you will immediately be prompted to set your new permanent password.",
+            ],
+            code_label=f"User ID: {user['username']} · Temporary Password",
+            code_value=new_pwd,
+            action_label="Sign In to Studio",
+            action_url=f"{base_url}/login",
+        )
+        email_sent, email_note = _send_system_email(
+            user["email"],
+            "Password Updated — HackerRank OfferLetter Studio",
+            plain_body,
+            body_html=html_body,
+            smtp_payload=data.get("smtp") or {},
+        )
+    elif new_pwd:
+        email_note = "User has no valid email on file."
+
     _audit("user_updated", "user", username, after_state=f"role={user.get('role_key')}, status={user.get('status')}")
-    return jsonify({"ok": True})
+    return jsonify({"ok": True, "email_sent": email_sent, "email_note": email_note})
 
 
 @app.route("/api/users/requests/<req_id>/approve", methods=["POST"])
@@ -1662,7 +1723,8 @@ def api_approve_password_request(req_id: str):
             )
     raw_token = issue_request_reset_token(req_id, handled_by=ctx["username"])
     set_url = f"{base_url}/set-password/{raw_token}"
-    target_email = req.get("email", "")
+    db_user = get_user(req["username"]) or {}
+    target_email = (req.get("email") or db_user.get("email") or "").strip()
     if _is_valid_email(target_email):
         plain_body, html_body = _build_official_system_letter(
             heading="Official Account Activation & Permanent Password Setup",

@@ -863,20 +863,56 @@
         return;
       }
 
-      usersEl.innerHTML = (data.users || []).length
-        ? (data.users || [])
-            .map(
-              (u) => `
-              <div class="db-mini-item">
-                <div class="db-mini-item-top">
-                  <span>${esc(u.username)} <small>(${esc(u.role_key)})</small></span>
-                  <span>${esc(u.status)}</span>
-                </div>
-                <div class="db-mini-item-sub">${esc(u.email || "No email")} ${u.campus_scope ? `· Campus: ${esc(u.campus_scope)}` : ""}</div>
-              </div>`
-            )
-            .join("")
-        : '<div class="empty-hint">No team users added yet.</div>';
+      const usersListData = data.users || [];
+      usersEl.innerHTML = usersListData.length ? "" : '<div class="empty-hint">No team users added yet.</div>';
+      usersListData.forEach((u) => {
+        const uCard = document.createElement("div");
+        uCard.className = "db-mini-item";
+        uCard.innerHTML = `
+          <div class="db-mini-item-top">
+            <span>${esc(u.username)} <small>(${esc(u.role_key)})</small></span>
+            <span>${esc(u.status)}</span>
+          </div>
+          <div class="db-mini-item-sub">${esc(u.email || "No email")} ${u.campus_scope ? `· Campus: ${esc(u.campus_scope)}` : ""}</div>
+          <div style="display:flex;gap:5px;flex-wrap:wrap;margin-top:6px;">
+            <button type="button" class="btn btn-secondary btn-sm js-u-reset">Reset &amp; Email Password</button>
+            <button type="button" class="btn btn-secondary btn-sm js-u-toggle">${u.status === "active" ? "Disable" : "Enable"}</button>
+          </div>
+        `;
+        uCard.querySelector(".js-u-reset").addEventListener("click", async () => {
+          const newPwd = window.prompt(`Enter temporary password to email to ${u.username} (${u.email || "no email"}):`);
+          if (!newPwd || newPwd.length < 6) return;
+          const smtpCfg = S().collectSmtpForm ? S().collectSmtpForm(false) : {};
+          const r = await fetch("/api/users", {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ username: u.username, new_password: newPwd, must_change_password: true, smtp: smtpCfg }),
+          });
+          const rd = await r.json();
+          if (!r.ok) {
+            S().showToast(rd.error || "Could not reset password");
+            return;
+          }
+          S().showToast(
+            rd.email_sent
+              ? `New password emailed to ${u.email}`
+              : `Password updated (${rd.email_note || "configure SMTP"})`
+          );
+        });
+        uCard.querySelector(".js-u-toggle").addEventListener("click", async () => {
+          const nextStatus = u.status === "active" ? "disabled" : "active";
+          const r = await fetch("/api/users", {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ username: u.username, status: nextStatus }),
+          });
+          if (r.ok) {
+            loadTeamTab();
+            S().showToast(`${u.username} -> ${nextStatus}`);
+          }
+        });
+        usersEl.appendChild(uCard);
+      });
 
       const reqs = data.requests || [];
       reqsEl.innerHTML = reqs.length ? "" : '<div class="empty-hint">No pending activation or reset requests.</div>';
@@ -960,29 +996,43 @@
   }
 
   document.getElementById("btnCreateTeamUser")?.addEventListener("click", async () => {
-    const res = await fetch("/api/users", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        username: document.getElementById("newUserUsername").value,
-        email: document.getElementById("newUserEmail").value,
-        full_name: document.getElementById("newUserFullName").value,
-        role_key: document.getElementById("newUserRoleSelect").value,
-        campus_scope: document.getElementById("newUserCampusScope").value,
-        password: document.getElementById("newUserPassword").value,
-        must_change_password: true,
-      }),
-    });
-    const data = await res.json();
-    if (!res.ok) {
-      S().showToast(data.error || "Could not create user");
-      return;
+    const btn = document.getElementById("btnCreateTeamUser");
+    btn.disabled = true;
+    btn.textContent = "Creating & Sending Email...";
+    try {
+      const smtpCfg = S().collectSmtpForm ? S().collectSmtpForm(false) : {};
+      const res = await fetch("/api/users", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          username: document.getElementById("newUserUsername").value,
+          email: document.getElementById("newUserEmail").value,
+          full_name: document.getElementById("newUserFullName").value,
+          role_key: document.getElementById("newUserRoleSelect").value,
+          campus_scope: document.getElementById("newUserCampusScope").value,
+          password: document.getElementById("newUserPassword").value,
+          must_change_password: true,
+          smtp: smtpCfg,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        S().showToast(data.error || "Could not create user");
+        return;
+      }
+      ["newUserUsername", "newUserEmail", "newUserFullName", "newUserCampusScope", "newUserPassword"].forEach((id) => {
+        document.getElementById(id).value = "";
+      });
+      loadTeamTab();
+      S().showToast(
+        data.email_sent
+          ? `Created ${data.user.username} & emailed password!`
+          : `Created ${data.user.username} (${data.email_note || "SMTP not configured"})`
+      );
+    } finally {
+      btn.disabled = false;
+      btn.textContent = "Create User Account";
     }
-    ["newUserUsername", "newUserEmail", "newUserFullName", "newUserCampusScope", "newUserPassword"].forEach((id) => {
-      document.getElementById(id).value = "";
-    });
-    loadTeamTab();
-    S().showToast(`Created user ${data.user.username}`);
   });
 
   // Tab 5: Custom Roles (Super Admin)
