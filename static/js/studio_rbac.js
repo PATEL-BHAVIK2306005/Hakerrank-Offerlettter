@@ -841,12 +841,13 @@
     const data = await res.json();
     allRoles = data.roles || [];
     allPermDefs = data.all_permissions || [];
+    const optionsHtml = allRoles
+      .map((r) => `<option value="${esc(r.role_key)}">${esc(r.display_name)}</option>`)
+      .join("");
     const sel = document.getElementById("newUserRoleSelect");
-    if (sel) {
-      sel.innerHTML = allRoles
-        .map((r) => `<option value="${esc(r.role_key)}">${esc(r.display_name)}</option>`)
-        .join("");
-    }
+    if (sel) sel.innerHTML = optionsHtml;
+    const detailSel = document.getElementById("detailUserRole");
+    if (detailSel) detailSel.innerHTML = optionsHtml;
   }
 
   async function loadTeamTab() {
@@ -875,10 +876,18 @@
           </div>
           <div class="db-mini-item-sub">${esc(u.email || "No email")} ${u.campus_scope ? `· Campus: ${esc(u.campus_scope)}` : ""}</div>
           <div style="display:flex;gap:5px;flex-wrap:wrap;margin-top:6px;">
+            <button type="button" class="btn btn-primary btn-sm js-u-view">View User</button>
+            <button type="button" class="btn btn-secondary btn-sm js-u-resend">Resend Email</button>
             <button type="button" class="btn btn-secondary btn-sm js-u-reset">Reset &amp; Email Password</button>
             <button type="button" class="btn btn-secondary btn-sm js-u-toggle">${u.status === "active" ? "Disable" : "Enable"}</button>
           </div>
         `;
+        uCard.querySelector(".js-u-view").addEventListener("click", () => {
+          openUserDetailCard(u);
+        });
+        uCard.querySelector(".js-u-resend").addEventListener("click", (ev) => {
+          resendEmailToUser(u, ev.currentTarget);
+        });
         uCard.querySelector(".js-u-reset").addEventListener("click", async () => {
           const newPwd = window.prompt(`Enter temporary password to email to ${u.username} (${u.email || "no email"}):`);
           if (!newPwd || newPwd.length < 6) return;
@@ -994,6 +1003,152 @@
       if (reqsEl) reqsEl.innerHTML = errMsg;
     }
   }
+
+  let selectedDetailUser = null;
+
+  function openUserDetailCard(u) {
+    selectedDetailUser = u;
+    const card = document.getElementById("teamUserDetailCard");
+    if (!card || !u) return;
+    card.style.display = "block";
+    const heading = document.getElementById("detailUserHeading");
+    if (heading) heading.textContent = `${u.username} (${u.status || "active"})`;
+    const meta = document.getElementById("detailUserMeta");
+    if (meta) {
+      const twoFa = u.totp_enabled ? "TOTP App" : "Email OTP";
+      const lastLogin = u.last_login_at ? u.last_login_at.slice(0, 19).replace("T", " ") : "Never";
+      const created = u.created_at ? u.created_at.slice(0, 19).replace("T", " ") : "-";
+      const lockedText = u.locked_until ? ` · Locked until ${u.locked_until.slice(0, 19).replace("T", " ")}` : "";
+      meta.textContent = `2FA: ${twoFa} · Must change pwd: ${u.must_change_password ? "Yes" : "No"} · Last login: ${lastLogin} · Created: ${created} by ${u.created_by || "system"}${lockedText}`;
+    }
+    const fullNameEl = document.getElementById("detailUserFullName");
+    const emailEl = document.getElementById("detailUserEmail");
+    const roleEl = document.getElementById("detailUserRole");
+    const campusEl = document.getElementById("detailUserCampus");
+    if (fullNameEl) fullNameEl.value = u.full_name || "";
+    if (emailEl) emailEl.value = u.email || "";
+    if (roleEl && u.role_key) roleEl.value = u.role_key;
+    if (campusEl) campusEl.value = u.campus_scope || "";
+    const unlockBtn = document.getElementById("btnUnlockUserDetail");
+    if (unlockBtn) {
+      unlockBtn.style.display = u.locked_until ? "inline-flex" : "none";
+    }
+    card.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  }
+
+  async function resendEmailToUser(u, triggerBtn) {
+    if (!u || !u.username) return;
+    const origText = triggerBtn ? triggerBtn.textContent : "";
+    if (triggerBtn) {
+      triggerBtn.disabled = true;
+      triggerBtn.textContent = "Sending...";
+    }
+    try {
+      const smtpCfg = S().collectSmtpForm ? S().collectSmtpForm(false) : {};
+      const r = await fetch(`/api/users/${encodeURIComponent(u.username)}/resend-email`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ smtp: smtpCfg }),
+      });
+      const rd = await r.json();
+      if (!r.ok) {
+        S().showToast(rd.error || "Could not resend email");
+        return;
+      }
+      if (rd.email_sent) {
+        S().showToast(`Official account setup email sent to ${rd.to || u.email}`);
+      } else {
+        if (rd.set_url) {
+          try {
+            await navigator.clipboard.writeText(rd.set_url);
+          } catch (_) {}
+          window.alert(`Email not sent (${rd.email_note || "configure Email Setup"}) — 48h setup link copied:\n\n${rd.set_url}`);
+        } else {
+          S().showToast(rd.email_note || "Email not sent — configure SMTP in Email Setup");
+        }
+      }
+    } finally {
+      if (triggerBtn) {
+        triggerBtn.disabled = false;
+        triggerBtn.textContent = origText;
+      }
+    }
+  }
+
+  document.getElementById("btnCloseUserDetail")?.addEventListener("click", () => {
+    const card = document.getElementById("teamUserDetailCard");
+    if (card) card.style.display = "none";
+    selectedDetailUser = null;
+  });
+
+  document.getElementById("btnSaveUserDetail")?.addEventListener("click", async () => {
+    if (!selectedDetailUser) return;
+    const btn = document.getElementById("btnSaveUserDetail");
+    const origText = btn.textContent;
+    btn.disabled = true;
+    btn.textContent = "Saving...";
+    try {
+      const res = await fetch("/api/users", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          username: selectedDetailUser.username,
+          full_name: document.getElementById("detailUserFullName")?.value || "",
+          email: document.getElementById("detailUserEmail")?.value || "",
+          role_key: document.getElementById("detailUserRole")?.value || selectedDetailUser.role_key,
+          campus_scope: document.getElementById("detailUserCampus")?.value || "",
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        S().showToast(data.error || "Could not update user profile");
+        return;
+      }
+      S().showToast(`Updated profile for ${selectedDetailUser.username}`);
+      await loadTeamTab();
+      const updated = Array.from(document.querySelectorAll("#teamUsersList .db-mini-item"));
+      void updated;
+      selectedDetailUser.full_name = document.getElementById("detailUserFullName")?.value || "";
+      selectedDetailUser.email = document.getElementById("detailUserEmail")?.value || "";
+      selectedDetailUser.role_key = document.getElementById("detailUserRole")?.value || selectedDetailUser.role_key;
+      selectedDetailUser.campus_scope = document.getElementById("detailUserCampus")?.value || "";
+      openUserDetailCard(selectedDetailUser);
+    } finally {
+      btn.disabled = false;
+      btn.textContent = origText;
+    }
+  });
+
+  document.getElementById("btnResendUserEmailDetail")?.addEventListener("click", async () => {
+    if (!selectedDetailUser) return;
+    const latestEmail = (document.getElementById("detailUserEmail")?.value || "").trim();
+    const targetUser = { ...selectedDetailUser, email: latestEmail || selectedDetailUser.email };
+    await resendEmailToUser(targetUser, document.getElementById("btnResendUserEmailDetail"));
+  });
+
+  document.getElementById("btnUnlockUserDetail")?.addEventListener("click", async () => {
+    if (!selectedDetailUser) return;
+    const btn = document.getElementById("btnUnlockUserDetail");
+    btn.disabled = true;
+    try {
+      const res = await fetch("/api/users", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ username: selectedDetailUser.username, unlock: true }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        S().showToast(data.error || "Could not unlock user");
+        return;
+      }
+      S().showToast(`Unlocked ${selectedDetailUser.username}`);
+      selectedDetailUser.locked_until = "";
+      openUserDetailCard(selectedDetailUser);
+      loadTeamTab();
+    } finally {
+      btn.disabled = false;
+    }
+  });
 
   document.getElementById("btnCreateTeamUser")?.addEventListener("click", async () => {
     const btn = document.getElementById("btnCreateTeamUser");

@@ -1030,6 +1030,28 @@
               <div class="db-list-scroll" id="teamUsersList" style="margin-top:10px;max-height:170px;"></div>
             </div>
             <div class="db-subpanel">
+              <div id="teamUserDetailCard" class="db-mini-item" hidden style="margin-bottom:10px;">
+                <div class="db-subpanel-head">
+                  <strong id="detailUserHeading">User Details</strong>
+                  <button type="button" class="btn btn-secondary btn-sm" id="btnCloseUserDetail">Close</button>
+                </div>
+                <div id="detailUserMeta" class="db-mini-item-sub" style="margin-bottom:8px;"></div>
+                <div class="field-grid">
+                  <div class="form-two-col">
+                    <input type="text" id="detailUserFullName" placeholder="Full Name" />
+                    <input type="email" id="detailUserEmail" placeholder="Email" />
+                  </div>
+                  <div class="form-two-col">
+                    <select id="detailUserRole"></select>
+                    <input type="text" id="detailUserCampus" placeholder="Campus Scope" />
+                  </div>
+                </div>
+                <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px;">
+                  <button type="button" class="btn btn-primary btn-sm" id="btnSaveUserDetail">Save Changes</button>
+                  <button type="button" class="btn btn-secondary btn-sm" id="btnResendUserEmailDetail">Resend Welcome / Setup Email</button>
+                  <button type="button" class="btn btn-secondary btn-sm" id="btnUnlockUserDetail">Unlock Account</button>
+                </div>
+              </div>
               <div class="db-subpanel-head"><strong>Activation &amp; Forgot-Password Requests</strong></div>
               <div class="db-list-scroll" id="passwordRequestsList" style="max-height:330px;"></div>
             </div>

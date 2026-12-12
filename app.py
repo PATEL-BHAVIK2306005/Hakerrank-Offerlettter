@@ -1615,10 +1615,17 @@ def api_users():
         return jsonify({"error": "Only Super Admin can modify Admin accounts."}), 403
     if "role_key" in data:
         user["role_key"] = target_role
+    if "email" in data:
+        user["email"] = (data.get("email") or "").strip().lower()
+    if "full_name" in data:
+        user["full_name"] = (data.get("full_name") or "").strip()
     if "campus_scope" in data:
         user["campus_scope"] = (data.get("campus_scope") or "").strip()
     if "status" in data and data["status"] in ("active", "disabled"):
         user["status"] = data["status"]
+    if data.get("unlock"):
+        user["failed_attempts"] = 0
+        user["locked_until"] = ""
 
     email_sent = False
     email_note = ""
@@ -1655,6 +1662,58 @@ def api_users():
 
     _audit("user_updated", "user", username, after_state=f"role={user.get('role_key')}, status={user.get('status')}")
     return jsonify({"ok": True, "email_sent": email_sent, "email_note": email_note})
+
+
+@app.route("/api/users/<username>/resend-email", methods=["POST"])
+@_require_perm("can_manage_users")
+def api_resend_user_email(username: str):
+    ctx = _current_user_ctx()
+    user = get_user(username)
+    if not user:
+        return jsonify({"error": "User not found."}), 404
+    target_email = (user.get("email") or "").strip()
+    if not _is_valid_email(target_email):
+        return jsonify({"error": f"User '{username}' does not have a valid email address saved."}), 400
+
+    data = request.get_json(silent=True) or {}
+    role_obj = get_role(user.get("role_key") or "advocate") or {}
+    role_title = role_obj.get("display_name") or user.get("role_key") or "Member"
+    base_url = request.host_url.rstrip("/")
+
+    req_rec = create_password_request(
+        request_type="activation",
+        username=user["username"],
+        email=target_email,
+        full_name=user.get("full_name") or user["username"],
+        requested_role=user.get("role_key") or "advocate",
+        campus_scope=user.get("campus_scope") or "",
+        reason=f"Resent account email by {ctx['username']}",
+    )
+    raw_token = issue_request_reset_token(str(req_rec["id"]), handled_by=ctx["username"])
+    set_url = f"{base_url}/set-password/{raw_token}"
+
+    plain_body, html_body = _build_official_system_letter(
+        heading="Official OfferLetter Studio Account Credentials & Setup",
+        recipient_name=user.get("full_name") or user["username"],
+        paragraphs=[
+            f"Administrator ({ctx['username']}) has resent your OfferLetter Studio account invitation.",
+            f"Assigned User ID: {user['username']} · Role: {role_title}" + (f" · Campus: {user['campus_scope']}" if user.get("campus_scope") else ""),
+            "Click the official setup button below (valid 48 hours) to set or confirm your permanent password and sign in.",
+        ],
+        code_label="Assigned User ID",
+        code_value=user["username"],
+        action_label="Set Password & Sign In",
+        action_url=set_url,
+    )
+    email_sent, email_note = _send_system_email(
+        target_email,
+        "Your HackerRank OfferLetter Studio Account & Setup Link",
+        plain_body,
+        body_html=html_body,
+        smtp_payload=data.get("smtp") or {},
+    )
+    _audit("user_email_resent", "user", user["username"], details=f"sent={email_sent} to={target_email}")
+    return jsonify({"ok": True, "email_sent": email_sent, "email_note": email_note, "set_url": set_url, "to": target_email})
 
 
 @app.route("/api/users/requests/<req_id>/approve", methods=["POST"])
