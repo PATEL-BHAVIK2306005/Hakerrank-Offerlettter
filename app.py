@@ -36,6 +36,8 @@ from auth_security import (
     REMEMBER_DEVICE_SECONDS,
     build_otpauth_uri,
     compute_html_diff,
+    decrypt_secret_json,
+    encrypt_secret_json,
     generate_email_otp,
     generate_totp_secret,
     has_locked_clause_modification,
@@ -509,10 +511,25 @@ def _format_smtp_error(exc: Exception) -> str:
     return raw
 
 
+def _load_persisted_smtp() -> Dict[str, Any]:
+    raw_enc = get_setting("smtp_profile_enc", "").strip()
+    if not raw_enc:
+        return {}
+    return decrypt_secret_json(raw_enc, str(app.secret_key)) or {}
+
+
+def _save_persisted_smtp(cfg: Dict[str, Any], actor: str = "") -> None:
+    enc = encrypt_secret_json(cfg, str(app.secret_key))
+    set_setting("smtp_profile_enc", enc, actor=actor or "admin")
+
+
 def _resolve_smtp_settings(payload: Dict[str, Any]) -> Tuple[Dict[str, Any], str]:
-    """Merge UI payload with .env defaults (keeping Google default when provider is google/unset)."""
-    provider = (payload.get("provider") or "google").strip().lower()
-    host = (payload.get("host") or "").strip()
+    """Merge UI payload with .env and encrypted DB runtime defaults."""
+    saved = _load_persisted_smtp()
+    provider = (payload.get("provider") or saved.get("provider") or "google").strip().lower()
+    use_saved = bool(saved and (not payload.get("provider") or saved.get("provider") == provider))
+
+    host = (payload.get("host") or (saved.get("host") if use_saved else "") or "").strip()
     if not host:
         if provider == "microsoft":
             host = "smtp.office365.com"
@@ -521,7 +538,7 @@ def _resolve_smtp_settings(payload: Dict[str, Any]) -> Tuple[Dict[str, Any], str
         else:
             host = os.getenv("SMTP_HOST", "smtp.gmail.com").strip()
 
-    port_raw = payload.get("port")
+    port_raw = payload.get("port") or (saved.get("port") if use_saved else "")
     if not port_raw:
         if provider == "zoho":
             port_raw = "465"
@@ -536,18 +553,34 @@ def _resolve_smtp_settings(payload: Dict[str, Any]) -> Tuple[Dict[str, Any], str
         return {}, "SMTP port must be a valid integer (e.g., 587 or 465)."
 
     use_google_env = provider in ("google", "")
-    username = (payload.get("username") or (os.getenv("SMTP_USER", "") if use_google_env else "")).strip()
+    username = (
+        payload.get("username")
+        or (saved.get("username") if use_saved else "")
+        or (os.getenv("SMTP_USER", "") if use_google_env else "")
+    ).strip()
     password = payload.get("password") or ""
+    if not password and use_saved:
+        password = saved.get("password") or ""
     if not password and use_google_env:
         password = os.getenv("SMTP_PASSWORD", "")
 
     from_email = (
         payload.get("from_email")
+        or (saved.get("from_email") if use_saved else "")
         or (os.getenv("SMTP_FROM_EMAIL", "") if use_google_env else "")
         or username
     ).strip()
-    from_name = (payload.get("from_name") or os.getenv("SMTP_FROM_NAME") or "HR & Talent Team").strip()
-    security = (payload.get("security") or ("ssl" if port == 465 else (os.getenv("SMTP_SECURITY", "tls") if use_google_env else "tls"))).lower()
+    from_name = (
+        payload.get("from_name")
+        or (saved.get("from_name") if use_saved else "")
+        or os.getenv("SMTP_FROM_NAME")
+        or "HR & Talent Team"
+    ).strip()
+    security = (
+        payload.get("security")
+        or (saved.get("security") if use_saved else "")
+        or ("ssl" if port == 465 else (os.getenv("SMTP_SECURITY", "tls") if use_google_env else "tls"))
+    ).lower()
 
     if not host:
         return {}, "SMTP host is required."
@@ -2065,20 +2098,24 @@ def api_import_docx():
 @app.route("/api/smtp-config", methods=["GET", "POST"])
 def api_smtp_config():
     if request.method == "GET":
+        saved = _load_persisted_smtp()
         return jsonify(
             {
-                "host": os.getenv("SMTP_HOST", "smtp.gmail.com"),
-                "port": os.getenv("SMTP_PORT", "587"),
-                "username": os.getenv("SMTP_USER", ""),
-                "from_name": os.getenv("SMTP_FROM_NAME", "HR & Talent Team"),
-                "from_email": os.getenv("SMTP_FROM_EMAIL", ""),
-                "security": os.getenv("SMTP_SECURITY", "tls"),
-                "has_env_password": bool(os.getenv("SMTP_PASSWORD")),
+                "provider": saved.get("provider") or "google",
+                "host": os.getenv("SMTP_HOST") or saved.get("host") or "smtp.gmail.com",
+                "port": os.getenv("SMTP_PORT") or str(saved.get("port") or "587"),
+                "username": os.getenv("SMTP_USER") or saved.get("username") or "",
+                "from_name": os.getenv("SMTP_FROM_NAME") or saved.get("from_name") or "HR & Talent Team",
+                "from_email": os.getenv("SMTP_FROM_EMAIL") or saved.get("from_email") or "",
+                "security": os.getenv("SMTP_SECURITY") or saved.get("security") or "tls",
+                "has_env_password": bool(os.getenv("SMTP_PASSWORD") or saved.get("password")),
             }
         )
 
     data = request.get_json(silent=True) or {}
     provider = (data.get("provider") or "google").strip().lower()
+    saved_prev = _load_persisted_smtp()
+    password = data.get("password") or saved_prev.get("password") or (os.getenv("SMTP_PASSWORD", "") if provider == "google" else "")
     updates = {
         "SMTP_HOST": (data.get("host") or "").strip(),
         "SMTP_PORT": str(data.get("port") or "587").strip(),
@@ -2087,13 +2124,27 @@ def api_smtp_config():
         "SMTP_FROM_EMAIL": (data.get("from_email") or "").strip(),
         "SMTP_SECURITY": (data.get("security") or "tls").strip(),
     }
-    password = data.get("password") or (os.getenv("SMTP_PASSWORD", "") if provider == "google" else "")
     if password:
         updates["SMTP_PASSWORD"] = password
 
+    # Persist encrypted runtime SMTP across serverless Vercel containers & cold starts
+    ctx = _current_user_ctx()
+    _save_persisted_smtp(
+        {
+            "provider": provider,
+            "host": updates["SMTP_HOST"],
+            "port": updates["SMTP_PORT"],
+            "username": updates["SMTP_USER"],
+            "from_name": updates["SMTP_FROM_NAME"],
+            "from_email": updates["SMTP_FROM_EMAIL"],
+            "security": updates["SMTP_SECURITY"],
+            "password": password,
+        },
+        actor=ctx.get("username") or "admin",
+    )
+
     persisted_to_env = True
     if provider == "google":
-        # Preserve non-SMTP keys (such as SUPABASE_*, MONGODB_*, APP_ADMIN_*, PORT) in .env
         existing_lines: List[str] = []
         seen_keys = set()
         if ENV_PATH.exists():
@@ -2122,7 +2173,8 @@ def api_smtp_config():
             "saved": True,
             "provider": provider,
             "persisted_to_env": persisted_to_env,
-            "has_env_password": bool(os.environ.get("SMTP_PASSWORD")),
+            "persisted_to_db": True,
+            "has_env_password": bool(password or os.environ.get("SMTP_PASSWORD")),
         }
     )
 

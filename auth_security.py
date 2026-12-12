@@ -7,6 +7,7 @@ import difflib
 import hashlib
 import hmac
 import ipaddress
+import json
 import re
 import secrets
 import struct
@@ -374,3 +375,52 @@ def run_preflight_checks(
     ):
         warnings.append(f"Duplicate notice: {email} already has a Sent or Accepted offer.")
     return warnings
+
+
+# ---------------------------------------------------------------------------
+# Authenticated Encryption Helper for Runtime Secrets (e.g., DB SMTP Config)
+# ---------------------------------------------------------------------------
+
+def _derive_enc_keys(secret_key: str) -> Tuple[bytes, bytes]:
+    master = hashlib.sha256((secret_key or "").encode("utf-8")).digest()
+    enc_k = hashlib.sha256(master + b"|enc").digest()
+    mac_k = hashlib.sha256(master + b"|mac").digest()
+    return enc_k, mac_k
+
+
+def _keystream(enc_key: bytes, nonce: bytes, length: int) -> bytes:
+    blocks = bytearray()
+    counter = 0
+    while len(blocks) < length:
+        blocks.extend(hashlib.sha256(enc_key + nonce + struct.pack(">I", counter)).digest())
+        counter += 1
+    return bytes(blocks[:length])
+
+
+def encrypt_secret_json(payload: Dict[str, Any], secret_key: str) -> str:
+    raw = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    enc_k, mac_k = _derive_enc_keys(secret_key)
+    nonce = secrets.token_bytes(16)
+    stream = _keystream(enc_k, nonce, len(raw))
+    ct = bytes(a ^ b for a, b in zip(raw, stream))
+    tag = hmac.new(mac_k, nonce + ct, hashlib.sha256).digest()
+    return base64.urlsafe_b64encode(nonce + tag + ct).decode("ascii")
+
+
+def decrypt_secret_json(token: str, secret_key: str) -> Optional[Dict[str, Any]]:
+    if not token or not secret_key:
+        return None
+    try:
+        blob = base64.urlsafe_b64decode(token.encode("ascii"))
+        if len(blob) < 48:
+            return None
+        nonce, tag, ct = blob[:16], blob[16:48], blob[48:]
+        enc_k, mac_k = _derive_enc_keys(secret_key)
+        expected = hmac.new(mac_k, nonce + ct, hashlib.sha256).digest()
+        if not hmac.compare_digest(expected, tag):
+            return None
+        pt = bytes(a ^ b for a, b in zip(ct, _keystream(enc_k, nonce, len(ct))))
+        parsed = json.loads(pt.decode("utf-8"))
+        return parsed if isinstance(parsed, dict) else None
+    except Exception:
+        return None
