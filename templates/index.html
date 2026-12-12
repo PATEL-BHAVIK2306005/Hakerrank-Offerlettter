@@ -1,0 +1,1117 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="hybrid">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>HackerRank OfferLetter Studio — Live Editor &amp; Bulk SMTP</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%230b111a'/%3E%3Cpath d='M10 15h8v13h9V15h8v34h-8V36h-9v13h-8V15z' fill='%23ffffff'/%3E%3Crect x='38' y='15' width='16' height='34' fill='%2300ea64'/%3E%3C/svg%3E" />
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css', v=asset_v|default(1)) }}" />
+</head>
+<body>
+  <!-- Whole-System 2s Suspense & Lazy Skeleton Loader -->
+  <div id="appSuspenseSkeleton" class="suspense-overlay" aria-busy="true" aria-label="Loading OfferLetter Studio">
+    <div class="suspense-topbar">
+      <div class="brand-hr-mark">
+        <span class="hr-wordmark">HackerRank</span><span class="hr-green-box" aria-hidden="true"></span>
+      </div>
+      <div style="display:flex;gap:10px;align-items:center;">
+        <div class="skeleton-shimmer sk-pill"></div>
+        <div class="skeleton-shimmer sk-pill"></div>
+      </div>
+    </div>
+    <div class="suspense-body-grid">
+      <div class="suspense-col">
+        <div class="skeleton-shimmer sk-line lg"></div>
+        <div class="skeleton-shimmer sk-box"></div>
+        <div class="skeleton-shimmer sk-box"></div>
+        <div class="skeleton-shimmer sk-box"></div>
+        <div class="skeleton-shimmer sk-box"></div>
+      </div>
+      <div class="suspense-col" style="background:transparent;border:0;">
+        <div class="suspense-paper">
+          <div class="skeleton-shimmer sk-line lg"></div>
+          <div class="skeleton-shimmer sk-line sm"></div>
+          <div class="skeleton-shimmer sk-line md" style="margin-top:14px;"></div>
+          <div class="skeleton-shimmer sk-line"></div>
+          <div class="skeleton-shimmer sk-line"></div>
+          <div class="skeleton-shimmer sk-line md"></div>
+          <div class="skeleton-shimmer sk-box" style="margin-top:10px;height:90px;"></div>
+          <div class="skeleton-shimmer sk-line"></div>
+          <div class="skeleton-shimmer sk-line sm"></div>
+        </div>
+      </div>
+      <div class="suspense-col">
+        <div class="skeleton-shimmer sk-line md"></div>
+        <div class="skeleton-shimmer sk-box"></div>
+        <div class="skeleton-shimmer sk-box"></div>
+        <div class="skeleton-shimmer sk-box"></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="app-shell">
+    <!-- Top Application Header -->
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-hr-mark" title="HackerRank OfferLetter Studio">
+          <span class="hr-wordmark">HackerRank</span><span class="hr-green-box" aria-hidden="true"></span>
+        </div>
+        <div class="brand-meta">
+          <div class="brand-title">OfferLetter Studio</div>
+          <div class="brand-sub">Campus Crew · PDF &amp; Bulk SMTP</div>
+        </div>
+      </div>
+
+      <div class="topbar-center">
+        <div class="mode-switch" role="group" aria-label="Editor Mode">
+          <button id="btnModeEdit" class="mode-btn active" type="button">Edit Document</button>
+          <button id="btnModePreview" class="mode-btn" type="button">Live Merge Preview</button>
+        </div>
+        <span id="saveIndicator" class="save-indicator">Ready</span>
+        <span id="roleUserBadge" class="role-user-badge" title="Active user &amp; role">Loading role...</span>
+        <div class="topbar-portal-pair">
+          <button id="btnOpenGovHub" class="btn btn-outline btn-enter-portal" type="button" title="Enter Operations Portal (Approvals, Team Roles &amp; Security)">Enter Portal</button>
+          <div class="notif-anchor-wrap">
+            <button id="btnNotifBell" class="btn-notif-bell" type="button" title="Notifications">
+              🔔 Notification <span id="notifBadgeCount" class="notif-badge" hidden>0</span>
+            </button>
+            <div id="notifPopover" class="notif-popover" hidden>
+              <div class="notif-popover-head">
+                <strong>Notifications</strong>
+                <button type="button" class="btn-link" id="btnRefreshNotifs">Refresh</button>
+              </div>
+              <div id="notifPopoverList" class="notif-popover-list">
+                <div class="empty-hint">No new notifications.</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="topbar-actions">
+        <label class="btn btn-ghost file-upload-btn" title="Import an existing Word (.docx) file">
+          Import Word
+          <input id="importDocxInput" type="file" accept=".docx" hidden />
+        </label>
+        <button id="btnExportPdf" class="btn btn-secondary" type="button">Download PDF</button>
+        <button id="btnExportDocx" class="btn btn-secondary" type="button">Download Word</button>
+        <button id="btnPrintPdf" class="btn btn-secondary" type="button">Print</button>
+        <button id="btnThemeToggle" class="btn btn-outline" type="button" title="Switch HackerRank Theme (Light+Dark / Dark / Light)">Theme: Light+Dark</button>
+        <button id="btnSmtpModal" class="btn btn-outline" type="button" title="Configure sender email &amp; SMTP credentials">
+          <span class="dot" id="smtpStatusDot"></span> Email Setup
+        </button>
+        <button id="btnSaveDraft" class="btn btn-secondary" type="button">Save Draft</button>
+        <button id="btnOpenBulkModal" class="btn btn-outline" type="button">Bulk Send</button>
+        <button id="btnOpenSendModal" class="btn btn-primary" type="button">Send</button>
+        <a href="/logout" class="btn btn-ghost" title="Sign out">Logout</a>
+      </div>
+    </header>
+
+    <!-- Compact Section-Wise Formatting Ribbon -->
+    <div class="ribbon" id="editorRibbon">
+      <div class="ribbon-section-tabs" role="tablist" aria-label="Editor Sections">
+        <button type="button" class="ribbon-sec-btn active" data-ribbon-sec="format">Format</button>
+        <button type="button" class="ribbon-sec-btn" data-ribbon-sec="layout">Layout</button>
+        <button type="button" class="ribbon-sec-btn" data-ribbon-sec="insert">Insert</button>
+      </div>
+
+      <div class="ribbon-divider"></div>
+
+      <!-- Section 1: Text & Font Color -->
+      <div class="ribbon-panel" data-ribbon-panel="format">
+        <div class="ribbon-group">
+          <button type="button" class="tool-btn" data-cmd="undo" title="Undo (Ctrl+Z)">↶</button>
+          <button type="button" class="tool-btn" data-cmd="redo" title="Redo (Ctrl+Y)">↷</button>
+        </div>
+        <div class="ribbon-divider"></div>
+        <div class="ribbon-group">
+          <select id="formatBlockSelect" class="ribbon-select" title="Paragraph Style">
+            <option value="P">Normal</option>
+            <option value="H1">Heading 1</option>
+            <option value="H2">Heading 2</option>
+            <option value="H3">Heading 3</option>
+          </select>
+          <select id="fontFamilySelect" class="ribbon-select" title="Font Family">
+            <option value="Calibri, Arial, sans-serif">Calibri</option>
+            <option value="Georgia, serif">Georgia</option>
+            <option value="'Times New Roman', serif">Times New Roman</option>
+            <option value="'Segoe UI', sans-serif">Segoe UI</option>
+            <option value="Arial, sans-serif">Arial</option>
+          </select>
+          <select id="fontSizeSelect" class="ribbon-select ribbon-select-sm" title="Font Size">
+            <option value="2">10 pt</option>
+            <option value="3" selected>11 pt</option>
+            <option value="4">14 pt</option>
+            <option value="5">18 pt</option>
+            <option value="6">24 pt</option>
+          </select>
+        </div>
+        <div class="ribbon-divider"></div>
+        <div class="ribbon-group">
+          <button type="button" class="tool-btn" data-cmd="bold" title="Bold (Ctrl+B)"><b>B</b></button>
+          <button type="button" class="tool-btn" data-cmd="italic" title="Italic (Ctrl+I)"><i>I</i></button>
+          <button type="button" class="tool-btn" data-cmd="underline" title="Underline (Ctrl+U)"><u>U</u></button>
+          <button type="button" class="tool-btn" data-cmd="strikeThrough" title="Strikethrough"><s>S</s></button>
+        </div>
+        <div class="ribbon-divider"></div>
+        <div class="ribbon-group">
+          <label class="color-picker-wrap color-picker-font" title="Custom Font Color">
+            <span class="font-a-glyph">A<span class="font-color-bar" id="foreColorBar"></span></span>
+            <input type="color" id="foreColorPicker" value="#0e141e" />
+          </label>
+          <div class="font-swatches" title="Quick Font Colors">
+            <button type="button" class="color-swatch" data-font-color="#0e141e" style="background:#0e141e;" title="Black"></button>
+            <button type="button" class="color-swatch" data-font-color="#475569" style="background:#475569;" title="Slate Gray"></button>
+            <button type="button" class="color-swatch" data-font-color="#2563eb" style="background:#2563eb;" title="Link Blue"></button>
+            <button type="button" class="color-swatch" data-font-color="#1e3a8a" style="background:#1e3a8a;" title="Navy Blue"></button>
+            <button type="button" class="color-swatch" data-font-color="#0284c7" style="background:#0284c7;" title="Sky Blue"></button>
+            <button type="button" class="color-swatch" data-font-color="#068932" style="background:#068932;" title="HackerRank Green"></button>
+            <button type="button" class="color-swatch" data-font-color="#0d9488" style="background:#0d9488;" title="Teal"></button>
+            <button type="button" class="color-swatch" data-font-color="#7c3aed" style="background:#7c3aed;" title="Royal Purple"></button>
+            <button type="button" class="color-swatch" data-font-color="#d97706" style="background:#d97706;" title="Amber Gold"></button>
+            <button type="button" class="color-swatch" data-font-color="#dc2626" style="background:#dc2626;" title="Crimson Red"></button>
+          </div>
+          <label class="color-picker-wrap" title="Highlight Color">
+            <span class="hl-badge">H</span>
+            <input type="color" id="hiliteColorPicker" value="#fef08a" />
+          </label>
+          <button type="button" class="tool-btn" data-cmd="removeFormat" title="Clear Formatting">Tx</button>
+        </div>
+      </div>
+
+      <!-- Section 2: Layout, Lists & Page Setup -->
+      <div class="ribbon-panel" data-ribbon-panel="layout" hidden>
+        <div class="ribbon-group">
+          <button type="button" class="tool-btn" data-cmd="justifyLeft" title="Align Left">⫦</button>
+          <button type="button" class="tool-btn" data-cmd="justifyCenter" title="Center">≡</button>
+          <button type="button" class="tool-btn" data-cmd="justifyRight" title="Align Right">⫧</button>
+          <button type="button" class="tool-btn" data-cmd="justifyFull" title="Justify">≣</button>
+          <button type="button" class="tool-btn" data-cmd="outdent" title="Decrease Indent">⇤</button>
+          <button type="button" class="tool-btn" data-cmd="indent" title="Increase Indent">⇥</button>
+        </div>
+        <div class="ribbon-divider"></div>
+        <div class="ribbon-group">
+          <button type="button" class="tool-btn" data-cmd="insertUnorderedList" title="Bullet List">• List</button>
+          <button type="button" class="tool-btn" data-cmd="insertOrderedList" title="Numbered List">1. List</button>
+        </div>
+        <div class="ribbon-divider"></div>
+        <div class="ribbon-group">
+          <select id="lineHeightSelect" class="ribbon-select" title="Line Spacing">
+            <option value="1.3">Line 1.3</option>
+            <option value="1.5" selected>Line 1.5</option>
+            <option value="1.7">Line 1.7</option>
+            <option value="2">Line 2.0</option>
+          </select>
+          <select id="pageMarginSelect" class="ribbon-select" title="Page Margins">
+            <option value="normal" selected>Normal Margins</option>
+            <option value="compact">Compact</option>
+            <option value="wide">Wide</option>
+          </select>
+          <select id="zoomSelect" class="ribbon-select ribbon-select-sm" title="Zoom">
+            <option value="0.8">80%</option>
+            <option value="0.9">90%</option>
+            <option value="1" selected>100%</option>
+            <option value="1.15">115%</option>
+          </select>
+        </div>
+      </div>
+
+      <!-- Section 3: Insert Objects & Images -->
+      <div class="ribbon-panel" data-ribbon-panel="insert" hidden>
+        <div class="ribbon-group">
+          <button type="button" class="tool-btn" id="btnInsertTable" title="Insert Compensation Table">⊞ Table</button>
+          <button type="button" class="tool-btn" id="btnInsertDivider" title="Insert Divider Line">― Line</button>
+          <button type="button" class="tool-btn" id="btnInsertSignature" title="Insert Signature Block">✍ Signature</button>
+          <button type="button" class="tool-btn" id="btnInsertDate" title="Insert Today's Date">📅 Date</button>
+          <button type="button" class="tool-btn" id="btnInsertLink" title="Insert Hyperlink">🔗 Link</button>
+          <button type="button" class="tool-btn" id="btnInsertLockedClause" title="Insert Locked Legal/Salary Clause (Read-only for Advocates)">🔒 Locked Clause</button>
+          <label class="tool-btn" title="Insert &amp; Resize Company Logo Image" style="display:inline-flex;align-items:center;">
+            🖼 Logo
+            <input id="insertLogoInput" type="file" accept="image/png,image/jpeg,image/webp" hidden />
+          </label>
+        </div>
+      </div>
+
+      <div class="ribbon-spacer"></div>
+
+      <div class="ribbon-group ribbon-right-actions">
+        <button type="button" class="tool-btn" id="btnSubmitApproval" title="Submit Offer Letter for Review &amp; Approval">✓ Submit Approval</button>
+        <button type="button" class="tool-btn" id="btnCloneActiveOffer" title="Clone Current Document to New Draft">❐ Clone</button>
+        <button type="button" class="tool-btn tool-btn-save" id="btnRibbonSaveWord" title="Save Offer Letter Draft (Ctrl+S)">💾 Save</button>
+        <button type="button" class="tool-btn" id="btnToggleRibbonMinimize" title="Minimize / Expand Toolbar">▲</button>
+      </div>
+    </div>
+
+    <!-- Contextual Image Size & Alignment Bar (appears when clicking any image in the Word editor) -->
+    <div class="image-props-bar" id="imagePropsBar" hidden>
+      <strong>Image Size &amp; Position:</strong>
+      <div class="img-presets">
+        <button type="button" class="preset-btn" data-img-preset="120">Small (120px)</button>
+        <button type="button" class="preset-btn" data-img-preset="210">Medium (210px)</button>
+        <button type="button" class="preset-btn" data-img-preset="340">Large (340px)</button>
+        <button type="button" class="preset-btn" data-img-preset="520">Full (520px)</button>
+      </div>
+      <label class="img-slider-wrap">
+        <span>Width:</span>
+        <input type="range" id="imgWidthSlider" min="60" max="640" value="210" />
+        <input type="number" id="imgWidthInput" min="40" max="680" value="210" />
+        <span>px</span>
+      </label>
+      <div class="img-align-btns">
+        <button type="button" class="preset-btn" data-img-align="left">Align Left</button>
+        <button type="button" class="preset-btn" data-img-align="center">Center</button>
+        <button type="button" class="preset-btn" data-img-align="right">Align Right</button>
+      </div>
+      <button type="button" class="btn-link" id="btnRemoveImage" style="color:#dc2626;">Remove Image</button>
+      <button type="button" class="btn-link" id="btnCloseImageBar">Done</button>
+    </div>
+
+    <!-- Main 3-Column Studio Workspace -->
+    <main class="workspace">
+      <!-- Left Sidebar: Candidate Details, Merge Fields & Templates -->
+      <aside class="sidebar-left">
+        <div class="panel-section">
+          <div class="panel-header">
+            <h3>Templates</h3>
+          </div>
+          <div class="template-pills template-pills-2col">
+            <button type="button" class="tpl-btn active" data-template="hackerrank">HackerRank Crew</button>
+            <button type="button" class="tpl-btn" data-template="standard">Full-Time Tech</button>
+            <button type="button" class="tpl-btn" data-template="internship">Internship</button>
+            <button type="button" class="tpl-btn" data-template="executive">Executive</button>
+          </div>
+        </div>
+
+        <div class="panel-section">
+          <div class="panel-header">
+            <h3>End-User (Candidate) Data</h3>
+            <span class="hint-tag">Live Merge</span>
+          </div>
+          <div class="data-tabs" role="tablist" aria-label="Candidate Data Sections">
+            <button type="button" class="data-tab-btn active" role="tab" aria-selected="true" data-data-tab="essential">Essential Data</button>
+            <button type="button" class="data-tab-btn" role="tab" aria-selected="false" data-data-tab="internal">Internal Details</button>
+          </div>
+
+          <div class="field-grid data-tab-panel" id="tabPanelEssential" data-tab-panel="essential">
+            <label class="field">
+              <span>Candidate Full Name</span>
+              <input type="text" id="field_candidate_name" data-merge="candidate_name" value="Jordan Taylor" />
+            </label>
+            <label class="field">
+              <span>Greeting Name (Dear ...)</span>
+              <input type="text" id="field_greeting_name" data-merge="greeting_name" value="Jordan" />
+            </label>
+            <label class="field">
+              <span>Candidate Email (To)</span>
+              <input type="email" id="field_candidate_email" data-merge="candidate_email" placeholder="candidate@example.com" />
+            </label>
+            <label class="field">
+              <span>Institution / University</span>
+              <input type="text" id="field_institution" data-merge="institution" value="Partner University" />
+            </label>
+          </div>
+
+          <div class="field-grid data-tab-panel" id="tabPanelInternal" data-tab-panel="internal" hidden>
+            <label class="field">
+              <span>Role / Position</span>
+              <input type="text" id="field_role_title" data-merge="role_title" value="Campus Ambassador" />
+            </label>
+            <label class="field">
+              <span>Company Name</span>
+              <input type="text" id="field_company_name" data-merge="company_name" value="HackerRank" />
+            </label>
+            <div class="field">
+              <div class="date-field-header">
+                <span>Offer Date</span>
+                <button type="button" class="btn-link" id="btnTodayOfferDate" title="Reset to today's date">Today</button>
+              </div>
+              <div class="date-input-row">
+                <input type="text" id="field_offer_date" data-merge="offer_date" placeholder="Auto-detected today (or type custom)" />
+                <input type="date" id="offerDatePicker" class="date-picker-btn" title="Choose custom date from calendar" aria-label="Choose custom offer date" />
+              </div>
+            </div>
+            <label class="field">
+              <span>Department</span>
+              <input type="text" id="field_department" data-merge="department" value="Campus Crew Program" />
+            </label>
+            <label class="field">
+              <span>Compensation / Stipend</span>
+              <input type="text" id="field_salary" data-merge="salary" value="$95,000 / year" />
+            </label>
+            <label class="field">
+              <span>Joining Date</span>
+              <input type="text" id="field_start_date" data-merge="start_date" value="April 1, 2026" />
+            </label>
+            <label class="field">
+              <span>Work Location</span>
+              <input type="text" id="field_location" data-merge="location" value="Campus / Hybrid" />
+            </label>
+            <label class="field">
+              <span>Offer Expiry Date</span>
+              <input type="text" id="field_expiry_date" data-merge="expiry_date" value="March 25, 2026" />
+            </label>
+            <label class="field">
+              <span>HR / Signatory</span>
+              <input type="text" id="field_hr_name" data-merge="hr_name" value="Sanskruti Joshi" />
+            </label>
+            <label class="field">
+              <span>Signatory Title</span>
+              <input type="text" id="field_hr_title" data-merge="hr_title" value="Marketing Specialist" />
+            </label>
+          </div>
+
+          <div class="sidebar-action-row">
+            <button id="btnSidebarPdf" class="btn btn-secondary" type="button">Download PDF</button>
+            <button id="btnSidebarSend" class="btn btn-primary" type="button">Send</button>
+          </div>
+        </div>
+
+        <div class="panel-section">
+          <div class="panel-header">
+            <h3>Insert Merge Tag</h3>
+            <span class="hint-tag">Click to insert</span>
+          </div>
+          {% raw %}
+          <div class="chip-wrap" id="mergeTagButtons">
+            <button type="button" class="chip" data-tag="{{candidate_name}}">candidate_name</button>
+            <button type="button" class="chip" data-tag="{{greeting_name}}">greeting_name</button>
+            <button type="button" class="chip" data-tag="{{role_title}}">role_title</button>
+            <button type="button" class="chip" data-tag="{{company_name}}">company_name</button>
+            <button type="button" class="chip" data-tag="{{institution}}">institution</button>
+            <button type="button" class="chip" data-tag="{{department}}">department</button>
+            <button type="button" class="chip" data-tag="{{salary}}">salary</button>
+            <button type="button" class="chip" data-tag="{{start_date}}">start_date</button>
+            <button type="button" class="chip" data-tag="{{location}}">location</button>
+            <button type="button" class="chip" data-tag="{{expiry_date}}">expiry_date</button>
+            <button type="button" class="chip" data-tag="{{hr_name}}">hr_name</button>
+            <button type="button" class="chip" data-tag="{{hr_title}}">hr_title</button>
+            <button type="button" class="chip" data-tag="{{offer_date}}">offer_date</button>
+          </div>
+          {% endraw %}
+        </div>
+      </aside>
+
+      <!-- Center: Live Word Paper Canvas -->
+      <section class="canvas-area">
+        <div class="preview-banner" id="previewBanner" hidden>
+          <span>Live Merge Preview Mode — Showing substituted values for <strong id="previewCandidateBadge"></strong>.</span>
+          <button type="button" class="btn-link" id="btnBackToEdit">Switch back to Edit Mode</button>
+        </div>
+
+        <div class="paper-stage" id="paperStage">
+          <article id="wordEditor" class="word-page" contenteditable="true" spellcheck="true" aria-label="Offer Letter Document Editor"></article>
+          <article id="wordPreview" class="word-page preview-readonly" hidden></article>
+        </div>
+
+        <div class="status-bar">
+          <span id="wordCountStat">0 words · 0 characters</span>
+          <span id="pagePaperLabel" style="user-select:none;">Page 1 · US Letter (8.5 × 11 in)</span>
+        </div>
+      </section>
+
+      <!-- Right Sidebar: Sent & Saved Offers Tracker -->
+      <aside class="sidebar-right">
+        <div class="panel-header sticky-header">
+          <h3>Shared Offers</h3>
+          <button type="button" class="btn-link" id="btnRefreshOffers">Refresh</button>
+        </div>
+        <div id="offersList" class="offers-list">
+          <div class="empty-state">No offers saved or sent yet.</div>
+        </div>
+      </aside>
+    </main>
+  </div>
+
+  <!-- Email / SMTP Settings Modal (3 Separate Provider Profiles, Google Default) -->
+  <div class="modal-backdrop" id="smtpModal" hidden>
+    <div class="modal modal-wide">
+      <div class="modal-header">
+        <div>
+          <h2>Email Setup — 3 Separate SMTP Providers</h2>
+          <p>Google, Microsoft 365, and Zoho/Custom stay strictly separate. <strong>Google</strong> is the default sender.</p>
+        </div>
+        <button type="button" class="modal-close" data-close="smtpModal">✕</button>
+      </div>
+      <form id="smtpForm" class="modal-body">
+        <div class="smtp-provider-tabs" id="smtpProviderTabs" role="tablist">
+          <button type="button" class="data-tab-btn active" data-smtp-tab="google">1. Google / Gmail (Default)</button>
+          <button type="button" class="data-tab-btn" data-smtp-tab="microsoft">2. Microsoft 365 / Outlook</button>
+          <button type="button" class="data-tab-btn" data-smtp-tab="custom">3. Zoho / Custom SMTP</button>
+        </div>
+
+        <div id="msSmtpHint" class="smtp-info-banner" hidden>
+          <strong>Microsoft 365 / University Mailbox Note:</strong> If testing shows <code>535 5.7.139 SmtpClientAuthentication is disabled</code>, Microsoft/IT disabled Basic SMTP AUTH on that mailbox. Enable <em>Authenticated SMTP</em> in M365 Admin Center → Users → Mail → Manage email apps, or switch back to the <strong>Google (Default)</strong> tab.
+        </div>
+
+        <div class="form-two-col">
+          <label class="field">
+            <span>SMTP Host</span>
+            <input type="text" id="smtp_host" placeholder="smtp.gmail.com" required />
+          </label>
+          <label class="field">
+            <span>Port</span>
+            <input type="number" id="smtp_port" value="587" required />
+          </label>
+        </div>
+
+        <div class="form-two-col">
+          <label class="field">
+            <span>Security Protocol</span>
+            <select id="smtp_security">
+              <option value="tls">STARTTLS (Port 587)</option>
+              <option value="ssl">SSL / TLS (Port 465)</option>
+              <option value="none">Plain (Port 25)</option>
+            </select>
+          </label>
+          <label class="field">
+            <span>Sender Display Name</span>
+            <input type="text" id="smtp_from_name" placeholder="HR & Talent Team" />
+          </label>
+        </div>
+
+        <div class="form-two-col">
+          <label class="field">
+            <span>SMTP Username / Email</span>
+            <input type="text" id="smtp_username" placeholder="your-email@gmail.com" required />
+          </label>
+          <label class="field">
+            <span>Sender From Email</span>
+            <input type="email" id="smtp_from_email" placeholder="your-email@gmail.com" />
+          </label>
+        </div>
+
+        <label class="field">
+          <span>SMTP Password / App Password <small id="envPwdBadge" class="badge-muted"></small></span>
+          <input type="password" id="smtp_password" placeholder="Paste app password for this provider only" autocomplete="new-password" />
+        </label>
+
+        <div class="attachment-pill" id="smtpActiveProviderNote">
+          <strong>Active Sender:</strong> <span>Google / Gmail (Default)</span>
+        </div>
+
+        <div id="smtpFeedback" class="feedback-box" hidden></div>
+
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary" id="btnUseDefaultGoogle">Reset to Google Default</button>
+          <button type="button" class="btn btn-secondary" id="btnTestSmtp">Test Connection</button>
+          <button type="submit" class="btn btn-primary">Save &amp; Use This Provider</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Send Offer Modal -->
+  <div class="modal-backdrop" id="sendModal" hidden>
+    <div class="modal modal-wide">
+      <div class="modal-header">
+        <div>
+          <h2>Send Offer Letter</h2>
+          <p>Send the personalized offer letter PDF directly to your candidate.</p>
+        </div>
+        <button type="button" class="modal-close" data-close="sendModal">✕</button>
+      </div>
+      <form id="sendOfferForm" class="modal-body">
+        <div class="smtp-active-strip" id="sendActiveSmtpBadge">From: Google</div>
+        <div class="form-two-col">
+          <label class="field">
+            <span>To</span>
+            <input type="email" id="send_to_email" required placeholder="candidate@example.com" />
+          </label>
+          <label class="field">
+            <span>CC (Optional)</span>
+            <input type="text" id="send_cc_email" placeholder="hr-lead@company.com" />
+          </label>
+        </div>
+        <label class="field">
+          <span>Subject</span>
+          {% raw %}<input type="text" id="send_subject" required value="Offer Letter - {{company_name}} {{department}}" />{% endraw %}
+        </label>
+
+        <div class="field">
+          <div class="email-field-header">
+            <span>Email Message</span>
+            <div class="email-field-actions">
+              <button type="button" class="btn-link" id="btnPreviewEmailText">Preview Message</button>
+              <button type="button" class="btn-link" id="btnResetEmailBody">Reset</button>
+            </div>
+          </div>
+          <textarea id="send_email_body" rows="6" required placeholder="Write your email message..."></textarea>
+          <pre id="emailTextPreview" class="email-text-preview" hidden></pre>
+          {% raw %}
+          <div class="chip-wrap" id="emailMergeChips">
+            <button type="button" class="chip" data-email-tag="{{greeting_name}}">greeting_name</button>
+            <button type="button" class="chip" data-email-tag="{{candidate_name}}">candidate_name</button>
+            <button type="button" class="chip" data-email-tag="{{role_title}}">role_title</button>
+            <button type="button" class="chip" data-email-tag="{{company_name}}">company_name</button>
+            <button type="button" class="chip" data-email-tag="{{department}}">department</button>
+            <button type="button" class="chip" data-email-tag="{{institution}}">institution</button>
+            <button type="button" class="chip" data-email-tag="{{hr_name}}">hr_name</button>
+            <button type="button" class="chip" data-email-tag="{{hr_title}}">hr_title</button>
+          </div>
+          {% endraw %}
+        </div>
+
+        <div class="email-options-row">
+          <label class="checkbox-row">
+            <input type="checkbox" id="send_include_confirmation_link" />
+            <span>Include official confirmation link</span>
+          </label>
+          <label class="checkbox-row">
+            <input type="checkbox" id="send_bcc_self" />
+            <span>Send a copy to me</span>
+          </label>
+        </div>
+
+        <details class="more-email-opts">
+          <summary>More options</summary>
+          <label class="checkbox-row" style="margin-top:6px;">
+            <input type="checkbox" id="send_include_letter_text" />
+            <span>Also include the offer letter text inside the email message</span>
+          </label>
+        </details>
+
+        <div class="attachment-pill">
+          <strong>Attached PDF:</strong>
+          <code id="sendPdfFilename">Offer_Letter_Candidate.pdf</code>
+        </div>
+
+        <div id="sendFeedback" class="feedback-box" hidden></div>
+
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary" data-close="sendModal">Cancel</button>
+          <button type="submit" class="btn btn-primary" id="btnConfirmSend">Send Offer Letter</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Bulk Dispatch Modal (Excel-like Grid -> Preview All -> Bulk Text Email + PDF) -->
+  <div class="modal-backdrop" id="bulkModal" hidden>
+    <div class="modal modal-bulk">
+      <div class="modal-header">
+        <div>
+          <h2>Bulk Dispatch — Excel Upload, Preview All &amp; Bulk Email</h2>
+          <p>Paste rows directly from Excel (Name, Greeting Name, Email, Institution), preview every letter, and send text-based PDF emails.</p>
+        </div>
+        <div class="bulk-header-right">
+          <div class="bulk-step-pills" role="tablist" aria-label="Bulk Dispatch Steps">
+            <button type="button" class="data-tab-btn active" id="btnBulkTabSheet">1. Excel Sheet</button>
+            <button type="button" class="data-tab-btn" id="btnBulkTabPreview">2. Preview All &amp; Send</button>
+          </div>
+          <button type="button" class="modal-close" data-close="bulkModal">✕</button>
+        </div>
+      </div>
+
+      <!-- Step 1: Real-Time Excel Sheet Grid -->
+      <div class="modal-body bulk-step" id="bulkStepSheet">
+        <div class="bulk-toolbar">
+          <div class="bulk-tip">
+            <strong>Real-Time Excel Sheet:</strong> Drag to select cells, press <kbd>Ctrl+V</kbd> to multi-paste from Excel, <kbd>Ctrl+C</kbd> to copy, <kbd>Ctrl+D</kbd> to fill down, or <kbd>Ctrl+Z</kbd> to undo.
+          </div>
+          <div class="bulk-toolbar-actions">
+            <button type="button" class="btn btn-secondary btn-sm" id="btnBulkPasteClipboard" title="Paste copied Excel range into active selection">Paste</button>
+            <button type="button" class="btn btn-secondary btn-sm" id="btnBulkFillDown" title="Fill Down (Ctrl+D)">Fill Down</button>
+            <button type="button" class="btn btn-secondary btn-sm" id="btnBulkUndo" title="Undo (Ctrl+Z)" disabled>↶ Undo</button>
+            <button type="button" class="btn btn-secondary btn-sm" id="btnBulkRedo" title="Redo (Ctrl+Y)" disabled>↷ Redo</button>
+            <button type="button" class="btn btn-secondary btn-sm" id="btnBulkAddRow">+ Row</button>
+            <button type="button" class="btn btn-secondary btn-sm" id="btnBulkAdd5Rows">+5 Rows</button>
+            <label class="btn btn-secondary btn-sm file-upload-btn">
+              Import .CSV
+              <input id="bulkCsvInput" type="file" accept=".csv,.tsv,.txt" hidden />
+            </label>
+            <button type="button" class="btn btn-ghost btn-sm" id="btnBulkClear">Clear</button>
+          </div>
+        </div>
+
+        <div class="excel-formula-bar">
+          <span class="excel-name-box" id="excelNameBox" title="Active cell or selected range">A1</span>
+          <span class="excel-fx-badge">fx</span>
+          <input type="text" id="excelFormulaInput" class="excel-formula-input" placeholder="Click any cell or drag a range — type here or double-click a cell to edit" />
+        </div>
+
+        <div id="quickPasteBox" class="quick-paste-popover" hidden>
+          <div class="quick-paste-header">
+            <span>Paste Excel Rows Here (auto-fills grid on Ctrl+V)</span>
+            <button type="button" class="btn-link" id="btnCloseQuickPaste">Close</button>
+          </div>
+          <textarea id="quickPasteTextarea" rows="3" placeholder="Click here and press Ctrl+V to paste directly from Excel..."></textarea>
+        </div>
+
+        <div class="excel-grid-wrap" id="excelGridWrap" tabindex="0" aria-label="Excel-style Candidate Spreadsheet">
+          <table class="excel-grid" id="bulkGridTable">
+            <thead>
+              <tr>
+                <th class="col-row-num excel-select-all" id="excelSelectAllBtn" title="Select all cells">◢</th>
+                <th class="excel-col-header" data-col-idx="0"><span class="col-letter">A</span> Candidate Full Name *</th>
+                <th class="excel-col-header" data-col-idx="1"><span class="col-letter">B</span> Greeting Name (Dear ...)</th>
+                <th class="excel-col-header" data-col-idx="2"><span class="col-letter">C</span> Candidate Email *</th>
+                <th class="excel-col-header" data-col-idx="3"><span class="col-letter">D</span> Institution / University</th>
+                <th class="col-status">Status</th>
+                <th class="col-action">Action</th>
+              </tr>
+            </thead>
+            <tbody id="bulkGridBody"></tbody>
+          </table>
+        </div>
+
+        <div id="bulkSheetError" class="feedback-box error" hidden></div>
+        <textarea id="excelClipboardSink" class="excel-clipboard-sink" tabindex="-1" aria-hidden="true"></textarea>
+
+        <div class="bulk-footer-bar">
+          <span id="bulkSummaryText" class="bulk-summary">0 valid candidates · 0 errors</span>
+          <div class="modal-footer" style="margin-top:0;">
+            <button type="button" class="btn btn-secondary" data-close="bulkModal">Close</button>
+            <button type="button" class="btn btn-primary" id="btnBulkGoPreview">Preview All Candidates →</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Step 2: Preview All & Bulk Email Dispatch -->
+      <div class="modal-body bulk-step" id="bulkStepPreview" hidden>
+        <div class="bulk-preview-layout">
+          <div class="bulk-preview-left">
+            <div class="bulk-queue-header">
+              <strong id="bulkPreviewCount">0 Candidates</strong>
+              <div class="bulk-nav-btns">
+                <button type="button" class="btn btn-secondary btn-sm" id="btnBulkPrevCandidate">← Prev</button>
+                <button type="button" class="btn btn-secondary btn-sm" id="btnBulkNextCandidate">Next →</button>
+              </div>
+            </div>
+            <div class="bulk-candidate-list" id="bulkPreviewList"></div>
+
+            <div class="bulk-email-config">
+              <div class="smtp-active-strip" id="bulkActiveSmtpBadge">From: Google</div>
+              <div class="form-two-col">
+                <label class="field">
+                  <span>CC (Optional)</span>
+                  <input type="text" id="bulk_cc_email" placeholder="hr-lead@company.com" />
+                </label>
+                <label class="field">
+                  <span>Subject</span>
+                  {% raw %}<input type="text" id="bulk_subject" value="Offer Letter - {{company_name}} {{department}}" />{% endraw %}
+                </label>
+              </div>
+              <label class="field">
+                <span>Email Message</span>
+                <textarea id="bulk_email_body" rows="5"></textarea>
+              </label>
+              <div class="email-options-row">
+                <label class="checkbox-row">
+                  <input type="checkbox" id="bulk_include_confirmation_link" />
+                  <span>Include official confirmation link</span>
+                </label>
+                <label class="checkbox-row">
+                  <input type="checkbox" id="bulk_bcc_self" />
+                  <span>Send a copy to me</span>
+                </label>
+              </div>
+              <details class="more-email-opts">
+                <summary>More options</summary>
+                <label class="checkbox-row" style="margin-top:6px;">
+                  <input type="checkbox" id="bulk_include_letter_text" />
+                  <span>Also include the offer letter text inside the email message</span>
+                </label>
+              </details>
+              <div class="attachment-pill">
+                <strong>Attached PDF:</strong>
+                <span>Personalized <code>Offer_Letter_&lt;Name&gt;.pdf</code> sent to each candidate.</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="bulk-preview-right">
+            <div class="bulk-preview-card">
+              <div class="bulk-preview-card-title">1. Email Preview (Plain Text · No Button)</div>
+              <div class="bulk-email-meta" id="bulkPreviewEmailMeta"></div>
+              <pre class="email-text-preview bulk-email-pre" id="bulkPreviewEmailText"></pre>
+            </div>
+            <div class="bulk-preview-card bulk-letter-card">
+              <div class="bulk-preview-card-title">2. Offer Letter PDF Preview</div>
+              <div class="bulk-letter-surface" id="bulkPreviewLetterHtml"></div>
+            </div>
+          </div>
+        </div>
+
+        <div id="bulkFeedback" class="feedback-box" hidden></div>
+
+        <div class="bulk-footer-bar">
+          <button type="button" class="btn btn-secondary" id="btnBulkBackSheet">← Back to Excel Grid</button>
+          <div class="modal-footer" style="margin-top:0;">
+            <button type="button" class="btn btn-secondary" id="btnBulkRetryFailed" hidden>Retry Failed Only</button>
+            <button type="button" class="btn btn-secondary" data-close="bulkModal">Close</button>
+            <button type="button" class="btn btn-primary" id="btnBulkSendNow">Send Bulk Emails (0)</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Owner Database Vault Modal (Protected by Hidden Master Key) -->
+  <div id="dbVaultModal" class="modal-backdrop" hidden>
+    <div class="modal db-vault-card">
+      <div class="modal-header">
+        <div>
+          <h2>Database Vault</h2>
+          <p>Private portal memory, record controls, backup import &amp; candidate portal audit.</p>
+        </div>
+        <div class="db-vault-header-actions">
+          <button type="button" class="btn btn-secondary btn-sm" id="btnLockDbVault" hidden>Lock Vault</button>
+          <button type="button" class="modal-close" data-close="dbVaultModal" aria-label="Close modal">✕</button>
+        </div>
+      </div>
+
+      <div class="modal-body db-vault-body">
+        <!-- Locked View (Key hidden/masked; only owner sees after entry) -->
+        <div id="dbVaultLockScreen" class="db-lock-screen">
+        <div class="db-lock-badge" aria-hidden="true">KEY REQUIRED</div>
+        <h4>Enter Your Private Master Key</h4>
+        <p class="hint-text">Protected area for database memory inspection, bulk import, and portal record management.</p>
+        <div class="db-key-input-row">
+          <input
+            type="password"
+            id="dbMasterKeyInput"
+            autocomplete="off"
+            placeholder="Enter your Master Key..."
+            aria-label="Database Master Key"
+          />
+          <button type="button" class="btn btn-secondary btn-sm" id="btnToggleMasterKey">Show</button>
+          <button type="button" class="btn btn-primary" id="btnUnlockDbVault">Unlock Vault</button>
+        </div>
+        <div id="dbVaultLockError" class="feedback-box error" hidden></div>
+      </div>
+
+      <!-- Unlocked Console -->
+      <div id="dbVaultContent" class="db-vault-content" hidden>
+        <div class="db-vault-tabs" role="tablist" aria-label="Database Vault Sections">
+          <button type="button" class="data-tab-btn active" data-db-tab="memory">Memory &amp; Health</button>
+          <button type="button" class="data-tab-btn" data-db-tab="import">Import &amp; Backup</button>
+          <button type="button" class="data-tab-btn" data-db-tab="records">All Records &amp; Actions</button>
+          <button type="button" class="data-tab-btn" data-db-tab="portal">Portal Responses &amp; Logs</button>
+        </div>
+
+        <!-- Tab 1: Memory & Storage -->
+        <div class="db-tab-panel" data-db-panel="memory">
+          <div class="db-kpi-grid" id="dbMemoryKpis"></div>
+
+          <div class="db-endpoint-strip">
+            <div>
+              <strong>Connection Target (Hidden):</strong>
+              <code id="dbEndpointText">••••••••</code>
+            </div>
+            <div class="db-endpoint-btns">
+              <button type="button" class="btn btn-secondary btn-sm" id="btnToggleDbEndpoint">Show</button>
+              <button type="button" class="btn btn-secondary btn-sm" id="btnDbRefresh">Refresh Memory</button>
+            </div>
+          </div>
+
+          <div class="db-status-breakdown" id="dbStatusBreakdown"></div>
+        </div>
+
+        <!-- Tab 2: Import & Backup -->
+        <div class="db-tab-panel" data-db-panel="import" hidden>
+          <div class="db-action-cards">
+            <div class="db-action-card">
+              <h4>Import into Database (.json or .csv)</h4>
+              <p class="hint-text">Restore a full JSON database backup or upload a CSV candidate roster directly into live storage.</p>
+              <label class="btn btn-primary file-upload-btn" style="display:inline-flex;align-items:center;margin-top:8px;">
+                Choose JSON / CSV File to Import
+                <input id="dbImportFileInput" type="file" accept=".json,.csv" hidden />
+              </label>
+              <div id="dbImportFeedback" class="feedback-box" hidden></div>
+            </div>
+
+            <div class="db-action-card">
+              <h4>Export &amp; Portal Reports</h4>
+              <p class="hint-text">Download a complete JSON snapshot of offers and delivery logs, or export candidate acceptance responses for HR.</p>
+              <div class="db-export-btns">
+                <button type="button" class="btn btn-secondary" id="btnDbExportJson">Download Full Backup (.json)</button>
+                <button type="button" class="btn btn-outline" id="btnDbExportCsv">Export Portal Responses (.csv)</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Tab 3: All Records & Actions -->
+        <div class="db-tab-panel" data-db-panel="records" hidden>
+          <div class="db-records-toolbar">
+            <input type="text" id="dbRecordsSearch" placeholder="Search candidate name, email, role, or status..." />
+            <button type="button" class="btn btn-secondary btn-sm" id="btnDbPurgeDrafts">Clear Drafts Only</button>
+          </div>
+          <div class="db-table-wrap">
+            <table class="db-table">
+              <thead>
+                <tr>
+                  <th>Candidate</th>
+                  <th>Role / Company</th>
+                  <th>Status</th>
+                  <th>Actions</th>
+                </tr>
+              </thead>
+              <tbody id="dbRecordsBody"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- Tab 4: Candidate Portal Responses & Email Audit Logs -->
+        <div class="db-tab-panel" data-db-panel="portal" hidden>
+          <div class="db-portal-split">
+            <div class="db-subpanel">
+              <div class="db-subpanel-head">
+                <strong>Candidate Confirmation Portal</strong>
+                <span class="hint-tag" id="dbPortalResponseCount">0 Responses</span>
+              </div>
+              <div class="db-list-scroll" id="dbPortalResponsesList"></div>
+            </div>
+
+            <div class="db-subpanel">
+              <div class="db-subpanel-head">
+                <strong>Recent Email Delivery Audit</strong>
+                <button type="button" class="btn btn-secondary btn-sm" id="btnDbClearLogs">Clear Logs</button>
+              </div>
+              <div class="db-list-scroll" id="dbAuditLogsList"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Governance, RBAC, Approvals, Versions, Templates & Security Hub Modal -->
+  <div id="govHubModal" class="modal-backdrop gov-hub-backdrop" hidden>
+    <div class="modal db-vault-card gov-hub-modal">
+      <div class="modal-header">
+        <div>
+          <h2>Studio Governance &amp; Operations Hub</h2>
+          <p>Approvals, cloud templates, team roles, password requests, analytics &amp; security.</p>
+        </div>
+        <button type="button" class="modal-close" data-close="govHubModal" aria-label="Close modal">✕</button>
+      </div>
+      <div class="modal-body db-vault-body">
+        <div class="gov-tabs" id="govHubTabs">
+          <button type="button" class="data-tab-btn active" data-gov-tab="approvals">Approvals &amp; Links</button>
+          <button type="button" class="data-tab-btn" data-gov-tab="templates">Cloud Templates</button>
+          <button type="button" class="data-tab-btn" data-gov-tab="team">Team &amp; Requests</button>
+          <button type="button" class="data-tab-btn" data-gov-tab="roles">Custom Roles</button>
+          <button type="button" class="data-tab-btn" data-gov-tab="analytics">Analytics &amp; Audit</button>
+          <button type="button" class="data-tab-btn" data-gov-tab="security">2FA &amp; Recycle Bin</button>
+        </div>
+
+        <!-- Tab 1: Approvals & Portal Link Controls -->
+        <div class="gov-panel" data-gov-panel="approvals">
+          <div class="tpl-filter-bar" style="flex-wrap:wrap;">
+            <input type="text" id="approvalSearchInput" placeholder="Search candidate, email, institution, role, or author..." style="flex:1;min-width:200px;" />
+            <select id="approvalStatusFilter" style="max-width:175px;">
+              <option value="all">All Statuses</option>
+              <option value="Pending Approval">Pending Approval</option>
+              <option value="Needs Revision">Needs Revision</option>
+              <option value="Draft">Draft</option>
+              <option value="Approved">Approved</option>
+              <option value="Sent">Sent</option>
+              <option value="Accepted">Accepted</option>
+              <option value="Declined">Declined</option>
+              <option value="Revoked">Revoked</option>
+            </select>
+            <button type="button" class="btn btn-primary btn-sm" id="btnBulkApprovePending">Approve All Pending</button>
+            <button type="button" class="btn btn-secondary btn-sm" id="btnRefreshApprovals">Refresh</button>
+          </div>
+          <div id="approvalQueueList" class="db-list-scroll" style="max-height:360px;"></div>
+        </div>
+
+        <!-- Tab 2: Shared Cloud Templates -->
+        <div class="gov-panel" data-gov-panel="templates" hidden>
+          <div class="db-subpanel" style="margin-bottom:10px;">
+            <div class="form-two-col">
+              <input type="text" id="tplSaveName" placeholder="Template name (e.g., Campus Crew 2026 Official)" />
+              <select id="tplSaveCategory">
+                <option value="campus_crew">Campus Crew</option>
+                <option value="internship">Internship</option>
+                <option value="full_time">Full-Time</option>
+                <option value="advocate_draft">Advocate Draft Starter</option>
+                <option value="general">General</option>
+              </select>
+            </div>
+            <div style="display:flex;align-items:center;justify-content:space-between;margin-top:10px;gap:8px;flex-wrap:wrap;">
+              <label class="checkbox-row" style="color:#e2e8f0;">
+                <input type="checkbox" id="tplSaveLocked" style="accent-color:#00ea64;" />
+                <span>Lock legal/template version</span>
+              </label>
+              <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                <button type="button" class="btn btn-primary btn-sm" id="btnToggleAddDocDrawer">+ Add Document</button>
+                <label class="btn btn-secondary btn-sm file-upload-btn" style="cursor:pointer;">
+                  Import .JSON
+                  <input id="tplImportJsonInput" type="file" accept=".json" hidden />
+                </label>
+                <button type="button" class="btn btn-secondary btn-sm" id="btnExportAllTemplates">Export All (.json)</button>
+                <button type="button" class="btn btn-secondary btn-sm" id="btnSaveCloudTemplate">Save Current Editor</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Collapsible Add Document Drawer (.docx / .html / .txt / compose) -->
+          <div class="db-subpanel" id="tplAddDocDrawer" hidden style="margin-bottom:10px;">
+            <div class="db-subpanel-head">
+              <strong>Add New Document (.docx, .html, .txt, or Write)</strong>
+              <button type="button" class="btn btn-secondary btn-sm" id="btnCloseAddDocDrawer">Close</button>
+            </div>
+            <div class="form-two-col" style="margin-bottom:8px;">
+              <input type="text" id="addDocTitleInput" placeholder="Document / Template Title" />
+              <select id="addDocCategorySelect">
+                <option value="campus_crew">Campus Crew</option>
+                <option value="internship">Internship</option>
+                <option value="full_time">Full-Time</option>
+                <option value="advocate_draft">Advocate Draft</option>
+                <option value="general">General</option>
+              </select>
+            </div>
+            <div class="form-two-col" style="margin-bottom:8px;">
+              <input type="text" id="addDocSubjectInput" placeholder="Email Subject (e.g., Offer Letter - HackerRank)" />
+              <div style="display:flex;gap:6px;align-items:center;">
+                <label class="btn btn-secondary btn-sm file-upload-btn" style="cursor:pointer;flex:1;justify-content:center;">
+                  Upload .DOCX / .HTML / .TXT
+                  <input id="addDocFileInput" type="file" accept=".docx,.html,.htm,.txt" hidden />
+                </label>
+                <button type="button" class="btn btn-secondary btn-sm" id="btnAddDocUseEditor">Use Current Editor</button>
+              </div>
+            </div>
+            <textarea id="addDocContentInput" rows="4" placeholder="Paste HTML or plain letter text, or upload a .docx file above..."></textarea>
+            <div class="form-two-col" style="margin-top:8px;">
+              <input type="text" id="addDocCandNameInput" placeholder="Candidate Name (optional for Candidate Draft)" />
+              <input type="email" id="addDocCandEmailInput" placeholder="Candidate Email (optional for Candidate Draft)" />
+            </div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;">
+              <button type="button" class="btn btn-primary btn-sm" id="btnAddDocAsTemplate">Save to Cloud Templates</button>
+              <button type="button" class="btn btn-secondary btn-sm" id="btnAddDocOpenEditor">Open in Word Editor</button>
+              <button type="button" class="btn btn-secondary btn-sm" id="btnAddDocAsOffer">Add as Candidate Draft</button>
+            </div>
+          </div>
+
+          <div class="tpl-filter-bar">
+            <input type="text" id="tplSearchInput" placeholder="Search templates by name, author, or category..." />
+            <select id="tplFilterCategory" style="max-width:190px;">
+              <option value="all">All Categories</option>
+              <option value="campus_crew">Campus Crew</option>
+              <option value="internship">Internship</option>
+              <option value="full_time">Full-Time</option>
+              <option value="advocate_draft">Advocate Draft Starter</option>
+              <option value="general">General</option>
+            </select>
+          </div>
+
+          <div class="tpl-split-wrap">
+            <div id="cloudTemplatesList" class="db-list-scroll" style="max-height:285px;"></div>
+            <div class="db-subpanel" id="tplPreviewPane" hidden>
+              <div class="db-subpanel-head">
+                <strong id="tplPreviewTitle">Template Preview</strong>
+                <button type="button" class="btn btn-secondary btn-sm" id="btnCloseTplPreview">Close</button>
+              </div>
+              <div class="db-mini-item-sub" id="tplPreviewMeta" style="margin-bottom:8px;"></div>
+              <div class="tpl-preview-paper" id="tplPreviewHtml"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Tab 4: Team Users & Activation/Password Requests -->
+        <div class="gov-panel" data-gov-panel="team" hidden>
+          <div class="db-portal-split">
+            <div class="db-subpanel">
+              <div class="db-subpanel-head"><strong>Add / Update Team User</strong></div>
+              <div class="field-grid">
+                <input type="text" id="newUserUsername" placeholder="User ID (e.g., ananya-advocate)" />
+                <input type="email" id="newUserEmail" placeholder="Email (for OTP &amp; Password Dispatch)" />
+                <input type="text" id="newUserFullName" placeholder="Full Name" />
+                <div class="form-two-col">
+                  <select id="newUserRoleSelect"></select>
+                  <input type="text" id="newUserCampusScope" placeholder="Campus Scope (for Coordinator)" />
+                </div>
+                <input type="password" id="newUserPassword" placeholder="Initial Temporary Password" />
+                <button type="button" class="btn btn-primary btn-sm" id="btnCreateTeamUser">Create User Account</button>
+              </div>
+              <div class="db-list-scroll" id="teamUsersList" style="margin-top:10px;max-height:170px;"></div>
+            </div>
+            <div class="db-subpanel">
+              <div class="db-subpanel-head"><strong>Activation &amp; Forgot-Password Requests</strong></div>
+              <div class="db-list-scroll" id="passwordRequestsList" style="max-height:330px;"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Tab 5: Custom Permission Role Builder (Super Admin) -->
+        <div class="gov-panel" data-gov-panel="roles" hidden>
+          <div class="db-portal-split">
+            <div class="db-subpanel">
+              <div class="db-subpanel-head"><strong>Create / Edit Custom Role</strong></div>
+              <div class="field-grid">
+                <input type="text" id="customRoleKey" placeholder="role_key (e.g., campus_lead_sender)" />
+                <input type="text" id="customRoleName" placeholder="Display Name (e.g., Campus Lead + Sender)" />
+                <input type="text" id="customRoleDesc" placeholder="Short description" />
+              </div>
+              <div id="customRolePermsGrid" class="perms-checklist"></div>
+              <button type="button" class="btn btn-primary btn-sm" id="btnSaveCustomRole" style="margin-top:8px;">Save Role Preset</button>
+            </div>
+            <div class="db-subpanel">
+              <div class="db-subpanel-head"><strong>Active Roles Directory</strong></div>
+              <div class="db-list-scroll" id="rolesDirectoryList" style="max-height:340px;"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Tab 6: Funnel Analytics, Payroll Export & Security Audit Log -->
+        <div class="gov-panel" data-gov-panel="analytics" hidden>
+          <div class="db-kpi-grid" id="analyticsKpiGrid"></div>
+          <div style="display:flex;gap:8px;margin-bottom:10px;flex-wrap:wrap;">
+            <button type="button" class="btn btn-secondary btn-sm" id="btnExportPayrollCsv">Export Accepted Payroll (.csv)</button>
+            <button type="button" class="btn btn-secondary btn-sm" id="btnRefreshAnalytics">Refresh Analytics &amp; Audit</button>
+          </div>
+          <div class="db-portal-split">
+            <div class="db-subpanel">
+              <div class="db-subpanel-head"><strong>Top Campuses &amp; Portal Events</strong></div>
+              <div class="db-list-scroll" id="analyticsEventsList" style="max-height:240px;"></div>
+            </div>
+            <div class="db-subpanel">
+              <div class="db-subpanel-head"><strong>Security Audit Trail</strong></div>
+              <div class="db-list-scroll" id="securityAuditList" style="max-height:240px;"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Tab 7: Account 2FA, Active Sessions, Sign Out All, Vault Rotation & Recycle Bin -->
+        <div class="gov-panel" data-gov-panel="security" hidden>
+          <div class="db-portal-split">
+            <div class="db-subpanel">
+              <div class="db-subpanel-head"><strong>2FA, Sessions &amp; Master Key</strong></div>
+              <div id="twoFaAccountBox" class="db-mini-item" style="margin-bottom:8px;"></div>
+              <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px;">
+                <button type="button" class="btn btn-danger btn-sm" id="btnSignOutAllDevices">Sign Out All Devices</button>
+                <a href="/change-password" class="btn btn-secondary btn-sm">Change Password</a>
+              </div>
+              <div id="superAdminSecurityBox" class="db-mini-item" hidden>
+                <strong>Super Admin Vault Controls</strong>
+                <div class="field-grid" style="margin-top:6px;">
+                  <button type="button" class="btn btn-primary btn-sm" id="btnOpenDbVaultFromPortal">Open Database Vault</button>
+                  <input type="password" id="rotateVaultKeyInput" placeholder="New Vault Master Key (min 10 chars)" />
+                  <button type="button" class="btn btn-secondary btn-sm" id="btnRotateVaultKey">Rotate Master Key</button>
+                  <input type="text" id="vaultIpAllowlistInput" placeholder="Vault IP Allowlist (comma-separated CIDR/IP)" />
+                  <button type="button" class="btn btn-secondary btn-sm" id="btnSaveVaultIpAllowlist">Save Vault Security</button>
+                </div>
+              </div>
+              <div class="db-list-scroll" id="activeSessionsList" style="margin-top:8px;max-height:140px;"></div>
+            </div>
+            <div class="db-subpanel">
+              <div class="db-subpanel-head">
+                <strong>Recycle Bin (30-Day Soft Delete)</strong>
+                <button type="button" class="btn btn-secondary btn-sm" id="btnRefreshRecycleBin">Refresh</button>
+              </div>
+              <div class="db-list-scroll" id="recycleBinList" style="max-height:310px;"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast" hidden></div>
+  <script src="{{ url_for('static', filename='js/editor.js', v=asset_v|default(1)) }}"></script>
+  <script src="{{ url_for('static', filename='js/studio_rbac.js', v=asset_v|default(1)) }}"></script>
+</body>
+</html>

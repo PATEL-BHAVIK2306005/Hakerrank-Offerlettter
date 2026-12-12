@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="hybrid">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>{% if offer %}Offer Letter — {{ offer.company_name }}{% else %}Offer Not Found{% endif %}</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%230b111a'/%3E%3Cpath d='M10 15h8v13h9V15h8v34h-8V36h-9v13h-8V15z' fill='%23ffffff'/%3E%3Crect x='38' y='15' width='16' height='34' fill='%2300ea64'/%3E%3C/svg%3E" />
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css', v=asset_v|default(1)) }}" />
+</head>
+<body class="portal-body">
+  <div id="portalSuspenseSkeleton" class="suspense-overlay" aria-busy="true" aria-label="Loading Offer Document">
+    <div class="suspense-topbar">
+      <div class="brand-hr-mark">
+        <span class="hr-wordmark">HackerRank</span><span class="hr-green-box" aria-hidden="true"></span>
+      </div>
+      <div class="skeleton-shimmer sk-pill"></div>
+    </div>
+    <div style="padding:28px 16px;flex:1;">
+      <div class="suspense-paper">
+        <div class="skeleton-shimmer sk-line lg"></div>
+        <div class="skeleton-shimmer sk-line sm"></div>
+        <div class="skeleton-shimmer sk-line" style="margin-top:16px;"></div>
+        <div class="skeleton-shimmer sk-line"></div>
+        <div class="skeleton-shimmer sk-line md"></div>
+        <div class="skeleton-shimmer sk-box" style="height:100px;margin-top:10px;"></div>
+      </div>
+    </div>
+  </div>
+  <script>
+    setTimeout(() => {
+      const sk = document.getElementById("portalSuspenseSkeleton");
+      if (sk) {
+        sk.classList.add("is-leaving");
+        setTimeout(() => { sk.hidden = true; }, 340);
+      }
+    }, 2000);
+  </script>
+  {% if not offer %}
+    <div class="portal-card portal-not-found">
+      <h1>{{ 'Offer Link Unavailable' if blocked_reason else 'Offer Link Not Found' }}</h1>
+      <p>{{ blocked_reason or 'This offer letter link is invalid or has been removed by the sender.' }}</p>
+    </div>
+  {% else %}
+    <div class="portal-container">
+      <header class="portal-header">
+        <div>
+          <div class="portal-brand-row">
+            <img src="{{ url_for('static', filename='img/hackerrank-logo.png') }}" alt="HackerRank" class="portal-hr-logo" />
+            <span class="portal-eyebrow">Official Offer Portal</span>
+          </div>
+          <h1>{{ offer.company_name }} — {{ offer.role_title }}</h1>
+          <p>Prepared for <strong>{{ offer.candidate_name }}</strong> ({{ offer.candidate_email }})</p>
+        </div>
+        <div class="portal-header-actions">
+          <span class="status-pill status-{{ offer.status | lower }}" id="portalStatusPill">{{ offer.status }}</span>
+          <a href="/offer/{{ offer.token }}/download-pdf" class="btn btn-primary">Download .PDF</a>
+          <a href="/offer/{{ offer.token }}/download-docx" class="btn btn-secondary">Download .DOCX</a>
+          <a href="/verify/{{ offer.token }}" target="_blank" class="btn btn-outline">Verify</a>
+          <button type="button" class="btn btn-outline" onclick="window.print()">Print</button>
+        </div>
+      </header>
+
+      <main class="portal-document word-page">
+        {{ offer.rendered_html | safe }}
+      </main>
+
+      <section class="portal-response-card" id="responseCard">
+        {% if offer.status in ['Accepted', 'Declined'] %}
+          <div class="response-confirmed">
+            <h3>Offer {{ offer.status }}</h3>
+            <p>Signed digitally by <strong>{{ offer.signer_name }}</strong> on {{ offer.responded_at }}.</p>
+            {% if offer.candidate_note %}
+              <p class="response-note">Note: "{{ offer.candidate_note }}"</p>
+            {% endif %}
+          </div>
+        {% else %}
+          <h3>Respond to Offer</h3>
+          <p>Review the terms above and submit your digital confirmation below.</p>
+          <form id="candidateResponseForm" class="portal-form">
+            <label class="field">
+              <span>Full Legal Name (Digital Signature)</span>
+              <input type="text" id="signer_name" required placeholder="Type your full name" value="{{ offer.candidate_name }}" />
+            </label>
+            <label class="field">
+              <span>Optional Message to HR</span>
+              <textarea id="candidate_note" rows="2" placeholder="Questions, preferred start timing, or thank you note..."></textarea>
+            </label>
+            <div class="portal-btn-row">
+              <button type="button" class="btn btn-success" data-decision="accept">Accept Offer</button>
+              <button type="button" class="btn btn-danger" data-decision="decline">Decline Offer</button>
+            </div>
+            <div id="portalFeedback" class="feedback-box" hidden></div>
+          </form>
+        {% endif %}
+      </section>
+    </div>
+
+    <script>
+      const form = document.getElementById("candidateResponseForm");
+      if (form) {
+        form.querySelectorAll("button[data-decision]").forEach((btn) => {
+          btn.addEventListener("click", async () => {
+            const decision = btn.dataset.decision;
+            const signerName = document.getElementById("signer_name").value.trim();
+            const note = document.getElementById("candidate_note").value.trim();
+            const feedback = document.getElementById("portalFeedback");
+            feedback.hidden = true;
+
+            if (!signerName) {
+              feedback.textContent = "Please enter your full name to sign.";
+              feedback.className = "feedback-box error";
+              feedback.hidden = false;
+              return;
+            }
+
+            try {
+              const res = await fetch("/api/offer/{{ offer.token }}/respond", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ decision, signer_name: signerName, note }),
+              });
+              const data = await res.json();
+              if (!res.ok) throw new Error(data.error || "Submission failed");
+              window.location.reload();
+            } catch (err) {
+              feedback.textContent = err.message;
+              feedback.className = "feedback-box error";
+              feedback.hidden = false;
+            }
+          });
+        });
+      }
+    </script>
+  {% endif %}
+</body>
+</html>

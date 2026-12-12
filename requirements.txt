@@ -1,0 +1,7 @@
+Flask>=3.0.0
+lxml>=5.0.0
+fpdf2>=2.8.0
+Pillow>=10.0.0
+pymongo>=4.6.0
+requests>=2.31.0
+gunicorn>=22.0.0; sys_platform != 'win32'

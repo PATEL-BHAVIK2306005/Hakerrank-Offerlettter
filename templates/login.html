@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="hybrid">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Sign In — HackerRank OfferLetter Studio</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%230b111a'/%3E%3Cpath d='M10 15h8v13h9V15h8v34h-8V36h-9v13h-8V15z' fill='%23ffffff'/%3E%3Crect x='38' y='15' width='16' height='34' fill='%2300ea64'/%3E%3C/svg%3E" />
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css', v=asset_v|default(1)) }}" />
+</head>
+<body class="login-body">
+  <main class="login-shell">
+    <section class="login-card">
+      <div class="login-card-top">
+        <div class="brand-hr-mark brand-hr-mark-lg">
+          <span class="hr-wordmark">HackerRank</span><span class="hr-green-box" aria-hidden="true"></span>
+        </div>
+        <h1>OfferLetter Studio</h1>
+        <p>Sign in with your role credentials to draft, review, and dispatch offer letters.</p>
+      </div>
+
+      <form method="POST" action="/login" class="login-form">
+        {% if error %}
+          <div class="feedback-box error" role="alert">{{ error }}</div>
+        {% endif %}
+
+        <label class="field">
+          <span>User ID or Email</span>
+          <input
+            type="text"
+            name="username"
+            required
+            autofocus
+            autocomplete="username"
+            placeholder="Enter User ID or registered email"
+            value="{{ entered_user | default('') }}"
+          />
+        </label>
+
+        <label class="field">
+          <span>Password</span>
+          <div class="login-password-wrap">
+            <input
+              type="password"
+              id="loginPasswordInput"
+              name="password"
+              required
+              autocomplete="current-password"
+              placeholder="Enter Password"
+            />
+            <button type="button" class="btn-link login-eye-btn" id="btnToggleLoginPwd">Show</button>
+          </div>
+        </label>
+
+        <label class="checkbox-row" style="margin-top:2px;">
+          <input type="checkbox" name="remember_180d" value="1" />
+          <span>Remember me</span>
+        </label>
+
+        <button type="submit" class="btn btn-primary login-submit-btn">Sign In</button>
+
+        <div class="login-links-row">
+          <a href="/forgot-password" class="btn-link">Forgot Password?</a>
+          <a href="/request-access" class="btn-link">Request Account Activation</a>
+        </div>
+      </form>
+    </section>
+  </main>
+
+  <script>
+    const pwdInput = document.getElementById("loginPasswordInput");
+    const toggleBtn = document.getElementById("btnToggleLoginPwd");
+    toggleBtn.addEventListener("click", () => {
+      const show = pwdInput.type === "password";
+      pwdInput.type = show ? "text" : "password";
+      toggleBtn.textContent = show ? "Hide" : "Show";
+    });
+  </script>
+</body>
+</html>

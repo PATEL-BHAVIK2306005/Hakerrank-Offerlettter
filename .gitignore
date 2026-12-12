@@ -1,0 +1,18 @@
+# Secrets & local environment
+.env
+*.env.local
+
+# Local database backups & sensitive candidate seed exports
+offers.db
+*.db
+supabase_seed_from_mongo.sql
+
+# Python / IDE / OS artifacts
+__pycache__/
+*.py[cod]
+*.log
+.venv/
+venv/
+.vscode/
+.DS_Store
+Thumbs.db

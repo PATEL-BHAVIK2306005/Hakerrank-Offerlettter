@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="hybrid">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Security &amp; Account — HackerRank OfferLetter Studio</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%230b111a'/%3E%3Cpath d='M10 15h8v13h9V15h8v34h-8V36h-9v13h-8V15z' fill='%23ffffff'/%3E%3Crect x='38' y='15' width='16' height='34' fill='%2300ea64'/%3E%3C/svg%3E" />
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css', v=asset_v|default(1)) }}" />
+</head>
+<body class="login-body">
+  <main class="login-shell">
+    <section class="login-card" style="max-width:480px;">
+      <div class="login-card-top">
+        <div class="brand-hr-mark brand-hr-mark-lg">
+          <span class="hr-wordmark">HackerRank</span><span class="hr-green-box" aria-hidden="true"></span>
+        </div>
+
+        {% if mode == 'verify_2fa' %}
+          <h1>Two-Factor Verification</h1>
+          <p>Mandatory security check for <strong>{{ user.username }}</strong>.</p>
+        {% elif mode == 'request_access' %}
+          <h1>Request Account Activation</h1>
+          <p>Submit your details to Admin to activate your role account and set a permanent password.</p>
+        {% elif mode == 'forgot_password' %}
+          <h1>Forgot Password</h1>
+          <p>Verified database users can request an Admin-dispatched password reset.</p>
+        {% elif mode == 'set_password' %}
+          <h1>Set Permanent Password</h1>
+          <p>Create your permanent password to activate access to OfferLetter Studio.</p>
+        {% elif mode == 'change_password' %}
+          <h1>Update Temporary Password</h1>
+          <p>Signed in with an Admin reset password — please set your permanent password now.</p>
+        {% elif mode == 'verify_offer' %}
+          <h1>Offer Authenticity Verification</h1>
+          <p>Official verification record for HackerRank OfferLetter Studio.</p>
+        {% endif %}
+      </div>
+
+      {% if error %}
+        <div class="feedback-box error" role="alert" style="margin-bottom:12px;">{{ error }}</div>
+      {% endif %}
+      {% if notice %}
+        <div class="feedback-box ok" role="status" style="margin-bottom:12px;">{{ notice }}</div>
+      {% endif %}
+
+      {% if mode == 'verify_2fa' %}
+        <form method="POST" action="/login/verify-2fa" class="login-form">
+          <div class="twofa-setup-box">
+            <div style="font-size:12px;color:var(--text-muted);margin-bottom:6px;">
+              Use your Authenticator app (Google / Microsoft Authenticator) with this setup key, or request an Email OTP:
+            </div>
+            <div class="totp-secret-row">
+              <code>{{ totp_secret }}</code>
+              <button type="button" class="btn btn-secondary btn-sm" id="btnSendEmailOtp">Send Email OTP</button>
+            </div>
+            <div id="emailOtpStatus" style="font-size:12px;margin-top:6px;color:var(--primary-soft-text);"></div>
+          </div>
+
+          <label class="field">
+            <span>6-Digit Verification Code</span>
+            <input type="text" name="otp_code" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" required autofocus placeholder="123456" />
+          </label>
+
+          <label class="checkbox-row">
+            <input type="checkbox" name="remember_180d" value="1" {% if remember_checked %}checked{% endif %} />
+            <span>Remember me</span>
+          </label>
+
+          <button type="submit" class="btn btn-primary login-submit-btn">Sign In</button>
+          <div class="login-links-row">
+            <a href="/login" class="btn-link">← Back to Login</a>
+          </div>
+        </form>
+        <script>
+          const btnOtp = document.getElementById("btnSendEmailOtp");
+          const otpStatus = document.getElementById("emailOtpStatus");
+          if (btnOtp) {
+            btnOtp.addEventListener("click", async () => {
+              otpStatus.textContent = "Sending email verification code...";
+              try {
+                const res = await fetch("/login/send-email-otp", { method: "POST" });
+                const data = await res.json();
+                otpStatus.textContent = res.ok ? `Code sent to ${data.to}` : (data.error || "Email OTP unavailable.");
+              } catch {
+                otpStatus.textContent = "Network error sending email OTP.";
+              }
+            });
+          }
+        </script>
+
+      {% elif mode == 'request_access' %}
+        <form method="POST" action="/request-access" class="login-form">
+          <label class="field">
+            <span>Full Name</span>
+            <input type="text" name="full_name" required placeholder="e.g., Riya Sharma" />
+          </label>
+          <label class="field">
+            <span>Work / Campus Email</span>
+            <input type="email" name="email" required placeholder="name@university.edu" />
+          </label>
+          <label class="field">
+            <span>Preferred User ID</span>
+            <input type="text" name="username" required placeholder="e.g., riya-advocate" />
+          </label>
+          <label class="field">
+            <span>Requested Role</span>
+            <select name="requested_role">
+              {% for r in roles %}
+                <option value="{{ r.role_key }}">{{ r.display_name }}</option>
+              {% endfor %}
+            </select>
+          </label>
+          <label class="field">
+            <span>Campus / Institution (Optional)</span>
+            <input type="text" name="campus_scope" placeholder="e.g., Partner University" />
+          </label>
+          <label class="field">
+            <span>Reason / Note</span>
+            <input type="text" name="reason" placeholder="Joining Campus Crew document team" />
+          </label>
+          <button type="submit" class="btn btn-primary login-submit-btn">Request</button>
+          <div class="login-links-row">
+            <a href="/login" class="btn-link">← Back to Login</a>
+          </div>
+        </form>
+
+      {% elif mode == 'forgot_password' %}
+        <form method="POST" action="/forgot-password" class="login-form">
+          <label class="field">
+            <span>Registered User ID or Email</span>
+            <input type="text" name="identifier" required autofocus placeholder="Enter your registered User ID or Email" />
+          </label>
+          <button type="submit" class="btn btn-primary login-submit-btn">Request</button>
+          <div class="login-links-row">
+            <a href="/login" class="btn-link">← Back to Login</a>
+            <a href="/request-access" class="btn-link">Request New Account</a>
+          </div>
+        </form>
+
+      {% elif mode == 'set_password' %}
+        {% if completed or invalid_token %}
+          <div class="login-links-row" style="justify-content:center;margin-top:12px;">
+            <a href="/login" class="btn btn-primary">Go to Sign In →</a>
+          </div>
+        {% else %}
+          <form method="POST" class="login-form">
+            <div class="hint-text">Account: <strong>{{ req.username }}</strong> ({{ req.email }})</div>
+            <label class="field">
+              <span>New Permanent Password (min 8 chars)</span>
+              <input type="password" name="password" minlength="8" required autofocus />
+            </label>
+            <label class="field">
+              <span>Confirm Permanent Password</span>
+              <input type="password" name="confirm_password" minlength="8" required />
+            </label>
+            <button type="submit" class="btn btn-primary login-submit-btn">Save Permanent Password</button>
+          </form>
+        {% endif %}
+
+      {% elif mode == 'change_password' %}
+        <form method="POST" action="/change-password" class="login-form">
+          <div class="hint-text">Signed in as <strong>{{ user.username }}</strong> ({{ user.role_name }})</div>
+          <label class="field">
+            <span>New Permanent Password (min 8 chars)</span>
+            <input type="password" name="password" minlength="8" required autofocus />
+          </label>
+          <label class="field">
+            <span>Confirm Permanent Password</span>
+            <input type="password" name="confirm_password" minlength="8" required />
+          </label>
+          <button type="submit" class="btn btn-primary login-submit-btn">Set Permanent Password</button>
+        </form>
+
+      {% elif mode == 'verify_offer' %}
+        {% if not offer %}
+          <div class="feedback-box error">No valid offer letter record matches this verification link.</div>
+        {% elif blocked %}
+          <div class="feedback-box error">{{ blocked_reason }}</div>
+        {% else %}
+          <div class="twofa-setup-box" style="text-align:left;">
+            <div><strong>Status:</strong> {{ offer.status }}</div>
+            <div><strong>Company:</strong> {{ offer.company_name }}</div>
+            <div><strong>Candidate:</strong> {{ offer.candidate_name }}</div>
+            <div><strong>Position:</strong> {{ offer.role_title }}</div>
+            <div><strong>Institution:</strong> {{ offer.institution or 'Campus Crew' }}</div>
+            <div><strong>Issued / Updated:</strong> {{ offer.sent_at or offer.updated_at }}</div>
+            {% if offer.signer_name %}
+              <div><strong>Digitally Accepted By:</strong> {{ offer.signer_name }} ({{ offer.responded_at }})</div>
+            {% endif %}
+          </div>
+        {% endif %}
+      {% endif %}
+    </section>
+  </main>
+</body>
+</html>
