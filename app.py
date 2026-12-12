@@ -1537,6 +1537,27 @@ def api_delete_role(role_key: str):
     return jsonify({"deleted": True})
 
 
+def _issue_user_set_password_url(
+    base_url: str,
+    user_record: Dict[str, Any],
+    handled_by: str,
+    request_type: str = "activation",
+    reason: str = "",
+) -> str:
+    """Create a 48h password setup/reset request and return the direct `/set-password/<token>` URL."""
+    req_rec = create_password_request(
+        request_type=request_type,
+        username=user_record["username"],
+        email=(user_record.get("email") or "").strip(),
+        full_name=user_record.get("full_name") or user_record["username"],
+        requested_role=user_record.get("role_key") or "advocate",
+        campus_scope=user_record.get("campus_scope") or "",
+        reason=reason or f"Issued by {handled_by}",
+    )
+    raw_token = issue_request_reset_token(str(req_rec["id"]), handled_by=handled_by)
+    return f"{base_url}/set-password/{raw_token}"
+
+
 @app.route("/api/users", methods=["GET", "POST", "PATCH"])
 @_require_perm("can_manage_users")
 def api_users():
@@ -1579,18 +1600,25 @@ def api_users():
             role_obj = get_role(target_role) or {}
             role_title = role_obj.get("display_name") or target_role
             base_url = request.host_url.rstrip("/")
+            reset_url = _issue_user_set_password_url(
+                base_url,
+                created,
+                ctx["username"],
+                request_type="activation",
+                reason=f"Account created by {ctx['username']}",
+            )
             scope_line = f"Assigned Campus: {campus_scope}. " if campus_scope else ""
             plain_body, html_body = _build_official_system_letter(
                 heading="Welcome to HackerRank OfferLetter Studio — Official Account Credentials",
                 recipient_name=full_name,
                 paragraphs=[
                     f"An administrator ({ctx['username']}) has provisioned your OfferLetter Studio account with role: {role_title}. {scope_line}",
-                    f"Sign in using User ID '{username}' and the temporary password below. For security, you will be asked to set your own permanent password upon first sign-in.",
+                    f"Click the button below (valid 48 hours) to open the Password Reset page and set your permanent password for User ID '{username}'. A temporary password is also included below if needed.",
                 ],
                 code_label=f"User ID: {username} · Temporary Password",
                 code_value=pwd,
-                action_label="Sign In to Studio",
-                action_url=f"{base_url}/login",
+                action_label="Reset & Set Permanent Password",
+                action_url=reset_url,
             )
             email_sent, email_note = _send_system_email(
                 email,
@@ -1638,17 +1666,24 @@ def api_users():
 
     if new_pwd and _is_valid_email(user.get("email", "")):
         base_url = request.host_url.rstrip("/")
+        reset_url = _issue_user_set_password_url(
+            base_url,
+            user,
+            ctx["username"],
+            request_type="forgot_password",
+            reason=f"Password reset by {ctx['username']}",
+        )
         plain_body, html_body = _build_official_system_letter(
             heading="Official Password Reset Dispatch",
             recipient_name=user.get("full_name") or user["username"],
             paragraphs=[
-                f"Administrator ({ctx['username']}) has updated the temporary password for User ID '{user['username']}'.",
-                "Sign in using the temporary password below; you will immediately be prompted to set your new permanent password.",
+                f"Administrator ({ctx['username']}) has issued a password reset for User ID '{user['username']}'.",
+                "Click the official button below (valid 48 hours) to open the Password Reset page directly and set your new permanent password.",
             ],
             code_label=f"User ID: {user['username']} · Temporary Password",
             code_value=new_pwd,
-            action_label="Sign In to Studio",
-            action_url=f"{base_url}/login",
+            action_label="Reset & Set Permanent Password",
+            action_url=reset_url,
         )
         email_sent, email_note = _send_system_email(
             user["email"],
@@ -1680,17 +1715,13 @@ def api_resend_user_email(username: str):
     role_title = role_obj.get("display_name") or user.get("role_key") or "Member"
     base_url = request.host_url.rstrip("/")
 
-    req_rec = create_password_request(
+    set_url = _issue_user_set_password_url(
+        base_url,
+        user,
+        ctx["username"],
         request_type="activation",
-        username=user["username"],
-        email=target_email,
-        full_name=user.get("full_name") or user["username"],
-        requested_role=user.get("role_key") or "advocate",
-        campus_scope=user.get("campus_scope") or "",
         reason=f"Resent account email by {ctx['username']}",
     )
-    raw_token = issue_request_reset_token(str(req_rec["id"]), handled_by=ctx["username"])
-    set_url = f"{base_url}/set-password/{raw_token}"
 
     plain_body, html_body = _build_official_system_letter(
         heading="Official OfferLetter Studio Account Credentials & Setup",
@@ -1698,11 +1729,11 @@ def api_resend_user_email(username: str):
         paragraphs=[
             f"Administrator ({ctx['username']}) has resent your OfferLetter Studio account invitation.",
             f"Assigned User ID: {user['username']} · Role: {role_title}" + (f" · Campus: {user['campus_scope']}" if user.get("campus_scope") else ""),
-            "Click the official setup button below (valid 48 hours) to set or confirm your permanent password and sign in.",
+            "Click the official button below (valid 48 hours) to open the Password Reset page and set your permanent password.",
         ],
         code_label="Assigned User ID",
         code_value=user["username"],
-        action_label="Set Password & Sign In",
+        action_label="Reset & Set Permanent Password",
         action_url=set_url,
     )
     email_sent, email_note = _send_system_email(
@@ -1742,19 +1773,20 @@ def api_approve_password_request(req_id: str):
             user["must_change_password"] = True
             user["session_version"] = int(user.get("session_version") or 1) + 1
             upsert_user_record(user)
-            mark_request_completed(req_id, status="Dispatched", handled_by=ctx["username"])
+            raw_token = issue_request_reset_token(req_id, handled_by=ctx["username"])
+            reset_url = f"{base_url}/set-password/{raw_token}" if raw_token else f"{base_url}/forgot-password"
             if _is_valid_email(user.get("email", "")):
                 plain_body, html_body = _build_official_system_letter(
                     heading="Official Password Reset Dispatch",
                     recipient_name=user.get("full_name") or user["username"],
                     paragraphs=[
                         f"Your Forgot Password request was verified and approved by {ctx['username']}.",
-                        "Sign in at OfferLetter Studio using the temporary password below; you will be prompted immediately to set your permanent password.",
+                        "Click the official button below (valid 48 hours) to open the Password Reset page directly and set your permanent password.",
                     ],
                     code_label="Temporary Reset Password",
                     code_value=temp_pwd,
-                    action_label="Sign In to Studio",
-                    action_url=f"{base_url}/login",
+                    action_label="Reset & Set Permanent Password",
+                    action_url=reset_url,
                 )
                 email_sent, email_note = _send_system_email(
                     user["email"],
