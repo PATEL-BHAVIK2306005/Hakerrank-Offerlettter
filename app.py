@@ -1993,13 +1993,26 @@ def api_db_vault_state():
 @app.route("/api/db/unlock", methods=["POST"])
 @_require_perm("can_access_vault")
 def api_db_vault_unlock():
+    ctx = _current_user_ctx()
     allowlist = get_setting("vault_ip_allowlist", "") or os.getenv("VAULT_IP_ALLOWLIST", "")
     if allowlist and not is_ip_allowed(_client_ip(), allowlist):
         return jsonify({"error": f"IP {_client_ip()} is not in the Database Vault IP allowlist."}), 403
     data = request.get_json(silent=True) or {}
     master_key = (data.get("key") or "").strip()
-    if not (get_setting("db_vault_hash", "").strip() or os.getenv("DATABASE_MASTER_KEY_HASH", "").strip() or os.getenv("DATABASE_MASTER_KEY", "").strip()):
-        return jsonify({"error": "DATABASE_MASTER_KEY is not configured in environment variables."}), 503
+    is_configured = bool(
+        get_setting("db_vault_hash", "").strip()
+        or os.getenv("DATABASE_MASTER_KEY_HASH", "").strip()
+        or os.getenv("DATABASE_MASTER_KEY", "").strip()
+    )
+    if not is_configured:
+        if "can_rotate_master_key" not in ctx["permissions"]:
+            return jsonify({"error": "Vault Master Key is not configured yet. Ask Super Admin (Owner) to initialize it or set DATABASE_MASTER_KEY."}), 503
+        if len(master_key) < 10:
+            return jsonify({"error": "No Master Key configured yet. Enter a new Master Key (10+ characters) to initialize & unlock the Vault."}), 400
+        set_setting("db_vault_hash", generate_password_hash(master_key), actor=ctx["username"])
+        session["db_vault_unlocked"] = True
+        _audit("vault_master_key_initialized", "vault", ctx["username"])
+        return jsonify(_build_vault_payload())
     if not _verify_db_master_key(master_key):
         session["db_vault_unlocked"] = False
         _audit("vault_unlock_failed", "vault", "")
