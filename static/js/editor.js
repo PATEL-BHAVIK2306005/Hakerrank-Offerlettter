@@ -1165,6 +1165,112 @@
     });
   });
 
+  let cachedOfferEmailTemplates = [];
+
+  async function refreshOfferEmailTemplates(selectSlug = "") {
+    try {
+      const res = await fetch("/api/email-templates?scope=offer");
+      if (!res.ok) return;
+      const data = await res.json();
+      cachedOfferEmailTemplates = data.templates || [];
+      [
+        { selId: "sendSavedEmailSelect", placeholder: "-- Load Saved Email Template --" },
+        { selId: "bulkSavedEmailSelect", placeholder: "-- Load Saved Email Template --" },
+      ].forEach(({ selId, placeholder }) => {
+        const sel = document.getElementById(selId);
+        if (!sel) return;
+        const prev = selectSlug || sel.value;
+        sel.innerHTML = `<option value="">${placeholder}</option>` +
+          cachedOfferEmailTemplates.map((t) => `<option value="${escapeHtml(t.slug)}">${escapeHtml(t.name)}</option>`).join("");
+        if (prev && cachedOfferEmailTemplates.some((t) => t.slug === prev)) sel.value = prev;
+      });
+    } catch (_) {}
+  }
+
+  function applySavedOfferEmailTemplate(slug, targetMode) {
+    const tpl = cachedOfferEmailTemplates.find((t) => t.slug === slug);
+    if (!tpl) return;
+    if (targetMode === "send") {
+      document.getElementById("send_subject").value = tpl.subject || "";
+      emailBodyInput.value = tpl.body || "";
+      document.getElementById("send_cc_email").value = tpl.cc || "";
+      const crewChk = document.getElementById("send_cc_campus_crew");
+      if (crewChk) crewChk.checked = Boolean(tpl.cc_campus_crew);
+      if (isEmailTextPreview) setEmailPreviewMode(true);
+    } else {
+      bulkSubjectInput.value = tpl.subject || "";
+      bulkEmailBodyInput.value = tpl.body || "";
+      bulkCcInput.value = tpl.cc || "";
+      const crewChk = document.getElementById("bulk_cc_campus_crew");
+      if (crewChk) crewChk.checked = Boolean(tpl.cc_campus_crew);
+      renderBulkCandidatePreview();
+    }
+    showToast(`Loaded Email Template: ${tpl.name}`);
+  }
+
+  async function saveCurrentOfferEmailTemplate(sourceMode) {
+    const defaultName = (sourceMode === "send"
+      ? document.getElementById("sendSavedEmailSelect")?.selectedOptions?.[0]?.textContent
+      : document.getElementById("bulkSavedEmailSelect")?.selectedOptions?.[0]?.textContent) || "";
+    const suggested = defaultName.startsWith("--") ? "" : defaultName;
+    const name = window.prompt("Enter a Name to save this Email Template:", suggested);
+    if (!name || !name.trim()) return;
+    const payload = sourceMode === "send"
+      ? {
+          name: name.trim(),
+          scope: "offer",
+          subject: document.getElementById("send_subject").value,
+          body: emailBodyInput.value,
+          cc: document.getElementById("send_cc_email").value.trim(),
+          cc_campus_crew: Boolean(document.getElementById("send_cc_campus_crew")?.checked),
+        }
+      : {
+          name: name.trim(),
+          scope: "offer",
+          subject: bulkSubjectInput.value,
+          body: bulkEmailBodyInput.value,
+          cc: bulkCcInput.value.trim(),
+          cc_campus_crew: Boolean(document.getElementById("bulk_cc_campus_crew")?.checked),
+        };
+    const res = await fetch("/api/email-templates", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      showToast(data.error || "Could not save email template");
+      return;
+    }
+    await refreshOfferEmailTemplates(data.template?.slug || "");
+    showToast(`Saved Email Template "${name.trim()}"`);
+  }
+
+  async function deleteSelectedOfferEmailTemplate(selId) {
+    const slug = document.getElementById(selId)?.value;
+    if (!slug) {
+      showToast("Select a saved template first.");
+      return;
+    }
+    const res = await fetch(`/api/email-templates/${encodeURIComponent(slug)}`, { method: "DELETE" });
+    if (res.ok) {
+      await refreshOfferEmailTemplates("");
+      showToast("Saved email template deleted");
+    }
+  }
+
+  document.getElementById("sendSavedEmailSelect")?.addEventListener("change", (e) => {
+    if (e.target.value) applySavedOfferEmailTemplate(e.target.value, "send");
+  });
+  document.getElementById("bulkSavedEmailSelect")?.addEventListener("change", (e) => {
+    if (e.target.value) applySavedOfferEmailTemplate(e.target.value, "bulk");
+  });
+  document.getElementById("btnSaveOfferEmailTpl")?.addEventListener("click", () => saveCurrentOfferEmailTemplate("send"));
+  document.getElementById("btnSaveEmailBodyShortcut")?.addEventListener("click", () => saveCurrentOfferEmailTemplate("send"));
+  document.getElementById("btnSaveBulkEmailTpl")?.addEventListener("click", () => saveCurrentOfferEmailTemplate("bulk"));
+  document.getElementById("btnDeleteOfferEmailTpl")?.addEventListener("click", () => deleteSelectedOfferEmailTemplate("sendSavedEmailSelect"));
+  document.getElementById("btnDeleteBulkEmailTpl")?.addEventListener("click", () => deleteSelectedOfferEmailTemplate("bulkSavedEmailSelect"));
+
   document.getElementById("btnResetEmailBody").addEventListener("click", () => {
     emailBodyInput.value = DEFAULT_EMAIL_BODY;
     if (isEmailTextPreview) {
@@ -1198,6 +1304,7 @@
     document.getElementById("sendFeedback").hidden = true;
     updateActiveSmtpBadges();
     setEmailPreviewMode(false);
+    refreshOfferEmailTemplates();
     openModal("sendModal");
   });
 
@@ -2480,6 +2587,7 @@
     }
     renderBulkGrid();
     setBulkStep("sheet");
+    refreshOfferEmailTemplates();
     openModal("bulkModal");
     setTimeout(() => excelGridWrap.focus({ preventScroll: true }), 40);
   });

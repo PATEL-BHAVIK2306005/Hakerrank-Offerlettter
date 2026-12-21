@@ -79,6 +79,7 @@ from storage import (
 from vault_store import (
     create_password_request,
     create_user,
+    delete_email_template,
     delete_newsletter_asset,
     delete_role,
     delete_template,
@@ -96,6 +97,7 @@ from vault_store import (
     list_announcement_campaigns,
     list_audit_events,
     list_candidate_events,
+    list_email_templates,
     list_newsletter_assets,
     list_offer_versions,
     list_password_requests,
@@ -109,6 +111,7 @@ from vault_store import (
     register_session,
     revoke_session,
     set_setting,
+    upsert_email_template,
     upsert_newsletter_asset,
     upsert_role,
     upsert_template,
@@ -1077,7 +1080,10 @@ def logout():
 
 @app.route("/")
 def index():
-    return render_template("index.html", current_user=_current_user_ctx(), asset_v=_asset_version())
+    resp = make_response(render_template("index.html", current_user=_current_user_ctx(), asset_v=_asset_version()))
+    resp.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
+    resp.headers["Pragma"] = "no-cache"
+    return resp
 
 
 def _is_offer_portal_blocked(offer: Dict[str, Any]) -> Tuple[bool, str]:
@@ -3196,6 +3202,45 @@ def _ensure_sb_newsletter_bucket() -> bool:
         return r.status_code in (200, 201, 409)
     except Exception:
         return False
+
+
+@app.route("/api/email-templates", methods=["GET", "POST"])
+def api_email_templates():
+    ctx = _current_user_ctx()
+    if request.method == "GET":
+        scope = (request.args.get("scope") or "").strip().lower()
+        return jsonify({"templates": list_email_templates(scope=scope)})
+
+    data = request.get_json(silent=True) or {}
+    name = re.sub(r"\s+", " ", (data.get("name") or "")).strip()
+    if not name:
+        return jsonify({"error": "Please enter a name for this Email Template."}), 400
+    scope = (data.get("scope") or "offer").strip().lower()
+    if scope not in ("offer", "announcement", "newsletter"):
+        scope = "offer"
+    slug_base = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-") or "template"
+    slug = (data.get("slug") or f"{scope}-{slug_base}").strip()
+    saved = upsert_email_template(
+        slug=slug,
+        name=name,
+        scope=scope,
+        subject=(data.get("subject") or "").strip(),
+        body=data.get("body") or "",
+        cc=(data.get("cc") or "").strip(),
+        cc_campus_crew=bool(data.get("cc_campus_crew", False)),
+        category=(data.get("category") or "").strip(),
+        created_by=ctx["username"],
+    )
+    _audit("email_template_saved", "email_template", slug, details=f"scope={scope}, name={name}")
+    return jsonify({"ok": True, "template": saved})
+
+
+@app.route("/api/email-templates/<slug>", methods=["DELETE"])
+def api_delete_email_template(slug: str):
+    if not delete_email_template(slug):
+        return jsonify({"error": "Saved email template not found."}), 404
+    _audit("email_template_deleted", "email_template", slug)
+    return jsonify({"deleted": True})
 
 
 @app.route("/api/announcements/meta", methods=["GET"])

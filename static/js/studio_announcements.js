@@ -425,6 +425,81 @@
     `).join("");
   }
 
+  let savedEmailTemplates = [];
+
+  async function refreshScopeEmailTemplates(scope, selId, selectSlug = "") {
+    try {
+      const res = await fetch(`/api/email-templates?scope=${encodeURIComponent(scope)}`);
+      if (!res.ok) return;
+      const data = await res.json();
+      const rows = data.templates || [];
+      savedEmailTemplates = [
+        ...savedEmailTemplates.filter((t) => t.scope !== scope),
+        ...rows,
+      ];
+      const sel = document.getElementById(selId);
+      if (!sel) return;
+      const prev = selectSlug || sel.value;
+      const label = scope === "newsletter" ? "Saved Newsletter Template" : "Saved Announcement Template";
+      sel.innerHTML = `<option value="">-- Load ${label} --</option>` +
+        rows.map((t) => `<option value="${esc(t.slug)}">${esc(t.name)}</option>`).join("");
+      if (prev && rows.some((t) => t.slug === prev)) sel.value = prev;
+    } catch (_) {}
+  }
+
+  async function saveScopeEmailTemplate(scope, selId) {
+    const suggested = document.getElementById(selId)?.selectedOptions?.[0]?.textContent || "";
+    const name = window.prompt("Enter a Name to save this Email Template:", suggested.startsWith("--") ? "" : suggested);
+    if (!name || !name.trim()) return;
+    const isAnn = scope === "announcement";
+    const payload = {
+      name: name.trim(),
+      scope,
+      category: isAnn ? activeCategory : "newsletter",
+      subject: document.getElementById(isAnn ? "annSubjectInput" : "nlSubjectInput").value,
+      body: document.getElementById(isAnn ? "annBodyInput" : "nlBodyInput").value,
+      cc: document.getElementById(isAnn ? "annCcInput" : "nlCcInput")?.value || "",
+      cc_campus_crew: Boolean(document.getElementById(isAnn ? "annCcCampusCrewCheck" : "nlCcCampusCrewCheck")?.checked),
+    };
+    const res = await fetch("/api/email-templates", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      S().showToast(data.error || "Could not save email template");
+      return;
+    }
+    await refreshScopeEmailTemplates(scope, selId, data.template?.slug || "");
+    S().showToast(`Saved Email Template "${name.trim()}"`);
+  }
+
+  async function deleteScopeEmailTemplate(scope, selId) {
+    const slug = document.getElementById(selId)?.value;
+    if (!slug) return;
+    const res = await fetch(`/api/email-templates/${encodeURIComponent(slug)}`, { method: "DELETE" });
+    if (res.ok) {
+      await refreshScopeEmailTemplates(scope, selId, "");
+      S().showToast("Saved template deleted");
+    }
+  }
+
+  function applyScopeEmailTemplate(scope, slug) {
+    const tpl = savedEmailTemplates.find((t) => t.slug === slug && t.scope === scope);
+    if (!tpl) return;
+    const isAnn = scope === "announcement";
+    if (isAnn && tpl.category) applyCategoryPreset(tpl.category, false);
+    document.getElementById(isAnn ? "annSubjectInput" : "nlSubjectInput").value = tpl.subject || "";
+    document.getElementById(isAnn ? "annBodyInput" : "nlBodyInput").value = tpl.body || "";
+    const ccEl = document.getElementById(isAnn ? "annCcInput" : "nlCcInput");
+    const chkEl = document.getElementById(isAnn ? "annCcCampusCrewCheck" : "nlCcCampusCrewCheck");
+    if (ccEl) ccEl.value = tpl.cc || "";
+    if (chkEl) chkEl.checked = Boolean(tpl.cc_campus_crew);
+    if (isAnn) refreshAnnouncementPreview();
+    S().showToast(`Loaded template: ${tpl.name}`);
+  }
+
   async function loadTab(tabKey) {
     try {
       const res = await fetch("/api/announcements/meta");
@@ -436,10 +511,12 @@
         applyCategoryPreset(activeCategory, false);
         renderRecipientTable("annRecipientsBody", "annBulkStats", annRows);
         renderRecentLogs("annSendLogList", data.campaigns || [], "announcement");
+        refreshScopeEmailTemplates("announcement", "annSavedEmailSelect");
       } else if (tabKey === "newsletter") {
         populateNewsletterSelect();
         renderRecipientTable("nlRecipientsBody", "nlBulkStats", nlRows);
         renderRecentLogs("nlSendLogList", data.campaigns || [], "newsletter");
+        refreshScopeEmailTemplates("newsletter", "nlSavedEmailSelect");
       }
       const cap = document.getElementById("nlUploadCapBadge");
       if (cap && data.max_upload_mb) cap.textContent = `Max ${data.max_upload_mb} MB`;
@@ -665,6 +742,18 @@
       logId: "nlSendLogList",
     });
   });
+
+  document.getElementById("annSavedEmailSelect")?.addEventListener("change", (e) => {
+    if (e.target.value) applyScopeEmailTemplate("announcement", e.target.value);
+  });
+  document.getElementById("btnSaveAnnEmailTpl")?.addEventListener("click", () => saveScopeEmailTemplate("announcement", "annSavedEmailSelect"));
+  document.getElementById("btnDeleteAnnEmailTpl")?.addEventListener("click", () => deleteScopeEmailTemplate("announcement", "annSavedEmailSelect"));
+
+  document.getElementById("nlSavedEmailSelect")?.addEventListener("change", (e) => {
+    if (e.target.value) applyScopeEmailTemplate("newsletter", e.target.value);
+  });
+  document.getElementById("btnSaveNlEmailTpl")?.addEventListener("click", () => saveScopeEmailTemplate("newsletter", "nlSavedEmailSelect"));
+  document.getElementById("btnDeleteNlEmailTpl")?.addEventListener("click", () => deleteScopeEmailTemplate("newsletter", "nlSavedEmailSelect"));
 
   window.OfferStudioAnnouncements = { loadTab };
 })();

@@ -514,6 +514,16 @@
       </div>
       <form id="sendOfferForm" class="modal-body">
         <div class="smtp-active-strip" id="sendActiveSmtpBadge">From: Google</div>
+        <div class="field" style="margin-bottom:8px;">
+          <span>Saved Email Template</span>
+          <div style="display:flex;gap:6px;align-items:center;">
+            <select id="sendSavedEmailSelect" style="flex:1;">
+              <option value="">-- Load Saved Email Template --</option>
+            </select>
+            <button type="button" class="btn btn-secondary btn-sm" id="btnSaveOfferEmailTpl">Save Template</button>
+            <button type="button" class="btn btn-ghost btn-sm" id="btnDeleteOfferEmailTpl" title="Delete selected saved email template">Del</button>
+          </div>
+        </div>
         <div class="form-two-col">
           <label class="field">
             <span>To</span>
@@ -534,6 +544,7 @@
             <span>Email Message</span>
             <div class="email-field-actions">
               <button type="button" class="btn-link" id="btnPreviewEmailText">Preview Message</button>
+              <button type="button" class="btn-link" id="btnSaveEmailBodyShortcut">Save</button>
               <button type="button" class="btn-link" id="btnResetEmailBody">Reset</button>
             </div>
           </div>
@@ -687,6 +698,16 @@
 
             <div class="bulk-email-config">
               <div class="smtp-active-strip" id="bulkActiveSmtpBadge">From: Google</div>
+              <div class="field" style="margin-bottom:8px;">
+                <span>Saved Email Template</span>
+                <div style="display:flex;gap:6px;align-items:center;">
+                  <select id="bulkSavedEmailSelect" style="flex:1;">
+                    <option value="">-- Load Saved Email Template --</option>
+                  </select>
+                  <button type="button" class="btn btn-secondary btn-sm" id="btnSaveBulkEmailTpl">Save Template</button>
+                  <button type="button" class="btn btn-ghost btn-sm" id="btnDeleteBulkEmailTpl" title="Delete selected saved email template">Del</button>
+                </div>
+              </div>
               <div class="form-two-col">
                 <label class="field">
                   <span>CC (Optional)</span>
@@ -1181,6 +1202,13 @@
                 <input type="checkbox" id="annCcCampusCrewCheck" />
                 Include CC to HackerRank Campus Crew (campuscrew@hackerrank.com)
               </label>
+              <div style="display:flex;gap:6px;align-items:center;">
+                <select id="annSavedEmailSelect" style="flex:1;">
+                  <option value="">-- Load Saved Announcement Template --</option>
+                </select>
+                <button type="button" class="btn btn-secondary btn-sm" id="btnSaveAnnEmailTpl">Save Template</button>
+                <button type="button" class="btn btn-ghost btn-sm" id="btnDeleteAnnEmailTpl">Del</button>
+              </div>
             </div>
 
             <div id="annSimpleBox" class="field-grid" style="margin-top:10px;">
@@ -1307,6 +1335,13 @@
                 <input type="checkbox" id="nlCcCampusCrewCheck" />
                 Include CC to HackerRank Campus Crew (campuscrew@hackerrank.com)
               </label>
+              <div style="display:flex;gap:6px;align-items:center;">
+                <select id="nlSavedEmailSelect" style="flex:1;">
+                  <option value="">-- Load Saved Newsletter Template --</option>
+                </select>
+                <button type="button" class="btn btn-secondary btn-sm" id="btnSaveNlEmailTpl">Save Template</button>
+                <button type="button" class="btn btn-ghost btn-sm" id="btnDeleteNlEmailTpl">Del</button>
+              </div>
             </div>
 
             <div id="nlSimpleBox" class="field-grid" style="margin-top:10px;">

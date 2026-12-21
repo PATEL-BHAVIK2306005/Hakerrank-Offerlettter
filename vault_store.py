@@ -847,3 +847,45 @@ def log_announcement_campaign(
 
 def list_announcement_campaigns(limit: int = 40) -> List[Dict[str, Any]]:
     return _aux_list("announcement_campaigns", order_desc=True, limit=limit)
+
+
+# ---------------------------------------------------------------------------
+# Saved Email Templates (`email_templates`: offer / announcement / newsletter)
+# ---------------------------------------------------------------------------
+
+def list_email_templates(scope: str = "") -> List[Dict[str, Any]]:
+    items = _aux_list("email_templates", order_desc=True, limit=100)
+    if scope:
+        return [i for i in items if (i.get("scope") or "offer") == scope]
+    return items
+
+
+def upsert_email_template(
+    *,
+    slug: str,
+    name: str,
+    scope: str = "offer",
+    subject: str = "",
+    body: str = "",
+    cc: str = "",
+    cc_campus_crew: bool = False,
+    category: str = "",
+    created_by: str = "",
+) -> Dict[str, Any]:
+    rec = {
+        "slug": slug,
+        "name": name,
+        "scope": scope or "offer",
+        "subject": subject,
+        "body": body,
+        "cc": cc,
+        "cc_campus_crew": bool(cc_campus_crew),
+        "category": category,
+        "created_by": created_by,
+        "updated_at": _now_iso(),
+    }
+    return _aux_upsert("email_templates", "slug", slug, rec)
+
+
+def delete_email_template(slug: str) -> bool:
+    return _aux_delete("email_templates", "slug", slug)
