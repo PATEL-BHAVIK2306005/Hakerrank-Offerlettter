@@ -1146,11 +1146,11 @@
       </div>
       <div class="modal-body db-vault-body">
         <div class="ann-cat-bar" id="annCategoryBar" role="tablist" aria-label="5 Announcement Categories">
-          <button type="button" class="ann-cat-pill active" data-ann-cat="general">1. General Announcement</button>
-          <button type="button" class="ann-cat-pill" data-ann-cat="event">2. Event &amp; Workshop Drive</button>
-          <button type="button" class="ann-cat-pill" data-ann-cat="deadline">3. Deadline / Urgent Reminder</button>
-          <button type="button" class="ann-cat-pill" data-ann-cat="policy">4. Policy &amp; Governance Update</button>
-          <button type="button" class="ann-cat-pill" data-ann-cat="recognition">5. Recognition &amp; Results</button>
+          <button type="button" class="ann-cat-pill active" data-ann-cat="general">📢 1. General Announcement</button>
+          <button type="button" class="ann-cat-pill" data-ann-cat="event">🚀 2. Event &amp; Workshop Drive</button>
+          <button type="button" class="ann-cat-pill" data-ann-cat="deadline">⏰ 3. Deadline / Urgent Reminder</button>
+          <button type="button" class="ann-cat-pill" data-ann-cat="policy">📋 4. Policy &amp; Governance Update</button>
+          <button type="button" class="ann-cat-pill" data-ann-cat="recognition">🏆 5. Recognition &amp; Results</button>
         </div>
         <div class="db-portal-split">
           <div class="db-subpanel">
@@ -1178,6 +1178,14 @@
             </div>
 
             <div id="annBulkBox" style="margin-top:10px;" hidden>
+              <div class="ann-bulk-bar">
+                <select id="annStoredGroupSelect" style="flex:1;min-width:170px;">
+                  <option value="all">Stored Campus Ambassadors + Campus Crew</option>
+                  <option value="ambassadors">Stored Campus Ambassadors Only</option>
+                  <option value="crew">New / Active Campus Crew Only</option>
+                </select>
+                <button type="button" class="btn btn-primary btn-sm" id="btnAnnLoadStored">Load Stored Recipients</button>
+              </div>
               <div class="ann-bulk-bar">
                 <span class="empty-hint" style="font-size:11.5px;">Fields: <strong>Name</strong> &amp; <strong>Email ID</strong> only</span>
                 <div style="display:flex;gap:6px;flex-wrap:wrap;">
@@ -1263,8 +1271,8 @@
               </div>
               <div id="nlAssetMeta" class="db-mini-item-sub">No newsletter selected yet.</div>
               <label class="checkbox-inline" style="color:#cbd5e1;font-size:12px;">
-                <input type="checkbox" id="nlAttachFileCheck" />
-                Also attach raw file inside email (when ≤ 18 MB; 20+ MB files send via Official Hosted Download Link)
+                <input type="checkbox" id="nlAttachFileCheck" checked />
+                Attach PDF/File directly in email (auto-enabled when ≤ 18 MB; 20+ MB files deliver via Official Download Link card)
               </label>
             </div>
           </div>

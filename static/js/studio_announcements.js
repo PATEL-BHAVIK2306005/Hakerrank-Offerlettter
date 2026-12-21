@@ -187,13 +187,13 @@
     const attachChk = document.getElementById("nlAttachFileCheck");
     if (chosen) {
       const sizeMb = (chosen.size_bytes || 0) / (1024 * 1024);
-      const canAttach = sizeMb <= 18 && chosen.storage_kind === "local";
+      const canAttach = sizeMb <= 18;
       if (attachChk) {
         attachChk.disabled = !canAttach;
-        if (!canAttach) attachChk.checked = false;
+        attachChk.checked = canAttach;
       }
       if (meta) {
-        meta.innerHTML = `Selected: <strong>${esc(chosen.original_name)}</strong> · ${esc(chosen.size_label)} · Downloads: ${chosen.download_count || 0} · Link: <a href="${esc(chosen.download_url)}" target="_blank" rel="noopener" style="color:#86efac;">Open File</a>`;
+        meta.innerHTML = `Selected: <strong>${esc(chosen.original_name)}</strong> · ${esc(chosen.size_label)} · ${canAttach ? "Will attach PDF directly + link" : "20+ MB: Hosted Download Link"} · <a href="${esc(chosen.download_url)}" target="_blank" rel="noopener" style="color:#86efac;">Open File</a>`;
       }
     } else if (meta) {
       meta.textContent = "No newsletter file uploaded yet.";
@@ -464,6 +464,35 @@
     document.getElementById("annSimpleBox").hidden = true;
     document.getElementById("annBulkBox").hidden = false;
     renderRecipientTable("annRecipientsBody", "annBulkStats", annRows);
+  });
+
+  document.getElementById("btnAnnLoadStored")?.addEventListener("click", async () => {
+    const group = document.getElementById("annStoredGroupSelect")?.value || "all";
+    const btn = document.getElementById("btnAnnLoadStored");
+    btn.disabled = true;
+    try {
+      const res = await fetch(`/api/announcements/stored-recipients?group=${encodeURIComponent(group)}`);
+      const data = await res.json();
+      if (!res.ok) {
+        S().showToast(data.error || "Could not load stored recipients");
+        return;
+      }
+      const loaded = (data.rows || []).map((r) => ({ name: r.name, email: r.email }));
+      const existing = annRows.filter((r) => (r.name || "").trim() || (r.email || "").trim());
+      const seen = new Set(existing.map((r) => (r.email || "").trim().toLowerCase()));
+      const merged = [...existing];
+      loaded.forEach((r) => {
+        if (!seen.has(r.email.toLowerCase())) {
+          seen.add(r.email.toLowerCase());
+          merged.push(r);
+        }
+      });
+      annRows.splice(0, annRows.length, ...(merged.length ? merged : [{ name: "", email: "" }]));
+      renderRecipientTable("annRecipientsBody", "annBulkStats", annRows);
+      S().showToast(`Loaded ${loaded.length} stored Campus Ambassadors / Crew members`);
+    } finally {
+      btn.disabled = false;
+    }
   });
 
   document.getElementById("btnAnnBulkAddRow")?.addEventListener("click", () => {

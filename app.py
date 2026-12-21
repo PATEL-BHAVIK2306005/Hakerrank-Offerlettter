@@ -2744,36 +2744,61 @@ ANNOUNCEMENT_CATEGORIES: List[Dict[str, str]] = [
         "key": "general",
         "label": "1. General Announcement",
         "badge": "GENERAL ANNOUNCEMENT",
-        "default_subject": "Important Official Announcement from HackerRank Campus Crew",
-        "default_body": "We are pleased to share an important update with you.\n\nPlease review the details carefully and reach out to your coordinator if you have any questions.",
+        "emoji": "📢",
+        "header_title": "Campus Crew · General Announcement",
+        "accent": "#068932",
+        "tint": "#f0fdf4",
+        "border": "#86efac",
+        "default_subject": "📢 Important Announcement from HackerRank Campus Crew",
+        "default_body": "We have an important update to share with all Stored Campus Ambassadors and Campus Crew members.\n\nPlease read this announcement carefully and stay tuned with your campus coordinator.",
     },
     {
         "key": "event",
         "label": "2. Event & Workshop Drive",
         "badge": "EVENT & WORKSHOP",
-        "default_subject": "You're Invited: Upcoming HackerRank Campus Event & Session",
-        "default_body": "We are excited to invite you to our upcoming technical session and campus drive.\n\nMark your calendar, complete your registration early, and join us live.",
+        "emoji": "🚀",
+        "header_title": "Campus Crew · Event & Workshop Alert",
+        "accent": "#0284c7",
+        "tint": "#f0f9ff",
+        "border": "#7dd3fc",
+        "default_subject": "🚀 You're Invited: Upcoming HackerRank Campus Event & Live Drive",
+        "default_body": "Exciting news! Our upcoming HackerRank Campus technical workshop and drive is now live.\n\nMark your calendar, complete your registration early, and represent your campus.",
     },
     {
         "key": "deadline",
         "label": "3. Deadline / Urgent Reminder",
         "badge": "URGENT DEADLINE",
-        "default_subject": "Action Required: Upcoming Submission Deadline Reminder",
-        "default_body": "This is a timely reminder regarding your upcoming submission deadline.\n\nPlease ensure all required steps are completed before the cutoff window closes.",
+        "emoji": "⏰",
+        "header_title": "Campus Crew · Urgent Deadline Reminder",
+        "accent": "#d97706",
+        "tint": "#fffbeb",
+        "border": "#fcd34d",
+        "default_subject": "⏰ Urgent Reminder: Submission Window Closing Soon",
+        "default_body": "This is a priority deadline reminder for your active HackerRank Campus Crew tasks.\n\nPlease complete your pending submission before the final cutoff closes.",
     },
     {
         "key": "policy",
         "label": "4. Policy & Governance Update",
         "badge": "POLICY UPDATE",
-        "default_subject": "Official Program Guidelines & Policy Update",
-        "default_body": "Please take note of the updated program guidelines and compliance instructions effective immediately.\n\nReview the updated expectations so your campus records remain in good standing.",
+        "emoji": "📋",
+        "header_title": "Campus Crew · Policy & Guidelines",
+        "accent": "#4f46e5",
+        "tint": "#eef2ff",
+        "border": "#a5b4fc",
+        "default_subject": "📋 Updated Program Guidelines & Campus Crew Policy",
+        "default_body": "Please take note of the updated HackerRank Campus Crew guidelines effective immediately.\n\nReview the updated rules below so your campus records remain verified and compliant.",
     },
     {
         "key": "recognition",
         "label": "5. Recognition & Results",
         "badge": "RECOGNITION & RESULTS",
-        "default_subject": "Congratulations: Official Shortlist & Recognition Announcement",
-        "default_body": "Congratulations to our standout contributors and shortlisted participants!\n\nThank you for your continued dedication and impact in the HackerRank community.",
+        "emoji": "🏆",
+        "header_title": "Campus Crew · Winners & Recognition",
+        "accent": "#059669",
+        "tint": "#ecfdf5",
+        "border": "#6ee7b7",
+        "default_subject": "🏆 Congratulations: Official Campus Crew Recognition & Shortlist",
+        "default_body": "Huge congratulations to our top-performing Campus Ambassadors and new Campus Crew achievers!\n\nThank you for your outstanding impact and leadership across your university.",
     },
 ]
 ANNOUNCEMENT_CATEGORY_MAP: Dict[str, Dict[str, str]] = {c["key"]: c for c in ANNOUNCEMENT_CATEGORIES}
@@ -2928,6 +2953,170 @@ def _parse_name_email_rows(raw_text: str = "", filename: str = "", raw_bytes: by
     return {"rows": rows, "duplicates_skipped": duplicates_skipped, "invalid_rows": invalid_rows}
 
 
+def _build_newsletter_email(
+    *,
+    recipient_name: str,
+    subject_tpl: str,
+    body_tpl: str,
+    newsletter_asset: Optional[Dict[str, Any]] = None,
+    newsletter_url: str = "",
+    is_attached: bool = False,
+) -> Tuple[str, str, str]:
+    """Render dedicated HackerRank Campus Crew Official Newsletter email (distinct header & footer)."""
+    safe_name = recipient_name.strip() or "Member"
+    subject = subject_tpl.replace("{{name}}", safe_name).replace("{{Name}}", safe_name).strip() or "HackerRank Campus Newsletter"
+    body_rendered = body_tpl.replace("{{name}}", safe_name).replace("{{Name}}", safe_name).strip()
+    paragraphs = [p.strip() for p in re.split(r"\n\s*\n|\n", body_rendered) if p.strip()] or [
+        "Please find our latest HackerRank Campus Newsletter edition attached / linked below."
+    ]
+    stamp = datetime.now(timezone.utc).strftime("%d %B %Y")
+    file_name = (newsletter_asset or {}).get("original_name") or "Newsletter_Edition.pdf"
+    size_lbl = _format_size_label((newsletter_asset or {}).get("size_bytes", 0)) if newsletter_asset else ""
+    delivery_note = (
+        f"Attached PDF: {file_name} ({size_lbl})"
+        if is_attached and newsletter_asset
+        else (f"Newsletter File: {file_name} ({size_lbl})" if newsletter_asset else "")
+    )
+
+    plain_lines = [
+        "HackerRank Campus Crew — Official Newsletter",
+        f"Issue Date: {stamp}",
+        "=" * 54,
+        f"Hello {safe_name},",
+        "",
+    ]
+    plain_lines.extend(paragraphs)
+    if delivery_note:
+        plain_lines.extend(["", delivery_note])
+    if newsletter_url:
+        plain_lines.extend(["", f"Download / Open Newsletter: {newsletter_url}"])
+    plain_lines.extend([
+        "",
+        "Best regards,",
+        "HackerRank Campus Crew · Editorial & Community Team",
+    ])
+
+    body_paras_html = "".join(
+        f'<p style="margin:0 0 12px;color:#1e293b;font-size:14.5px;line-height:1.65;">{html.escape(p)}</p>'
+        for p in paragraphs
+    )
+    edition_card = ""
+    if newsletter_asset or newsletter_url:
+        safe_url = html.escape(newsletter_url or "#")
+        badge_txt = "PDF ATTACHED IN EMAIL + ONLINE COPY" if is_attached else "OFFICIAL NEWSLETTER EDITION"
+        btn_html = (
+            f'<a href="{safe_url}" style="display:inline-block;margin-top:10px;padding:10px 18px;background:#068932;color:#ffffff;text-decoration:none;border-radius:8px;font-weight:700;font-size:13.5px;">Download / Read Newsletter PDF</a>'
+            if newsletter_url else ""
+        )
+        edition_card = f"""
+        <div style="margin:18px 0;padding:16px 18px;background:#f0fdf4;border:1px solid #86efac;border-left:4px solid #068932;border-radius:10px;">
+          <div style="font-size:11px;font-weight:800;letter-spacing:0.08em;color:#065f46;margin-bottom:4px;">📰 {html.escape(badge_txt)}</div>
+          <div style="font-size:15px;font-weight:700;color:#0f172a;">{html.escape(file_name)}{f' · {html.escape(size_lbl)}' if size_lbl else ''}</div>
+          {btn_html}
+        </div>"""
+
+    html_body = f"""<!DOCTYPE html>
+<html>
+<body style="margin:0;padding:24px;background:#f1f5f9;font-family:'Segoe UI',Arial,sans-serif;">
+  <div style="max-width:620px;margin:0 auto;background:#ffffff;border:1px solid #cbd5e1;border-radius:12px;overflow:hidden;">
+    <div style="background:linear-gradient(135deg,#07130d 0%,#0b2618 100%);padding:18px 24px;border-bottom:3px solid #00ea64;">
+      <span style="color:#ffffff;font-size:19px;font-weight:800;letter-spacing:-0.02em;">HackerRank</span>
+      <span style="display:inline-block;width:10px;height:14px;background:#00ea64;margin-left:5px;vertical-align:middle;border-radius:2px;"></span>
+      <span style="color:#86efac;font-size:12.5px;font-weight:700;margin-left:10px;">Campus Crew · Official Newsletter</span>
+    </div>
+    <div style="padding:24px;">
+      <div style="font-size:11.5px;color:#64748b;margin-bottom:8px;">📰 Issue Date: {html.escape(stamp)}</div>
+      <h2 style="margin:0 0 14px;color:#0f172a;font-size:20px;line-height:1.3;">{html.escape(subject)}</h2>
+      <p style="margin:0 0 12px;color:#0f172a;font-size:14.5px;">Hello <strong>{html.escape(safe_name)}</strong>,</p>
+      {body_paras_html}
+      {edition_card}
+      <hr style="border:0;border-top:1px solid #e2e8f0;margin:18px 0;">
+      <p style="margin:0;font-size:13px;color:#0f172a;">Warm regards,<br><strong>HackerRank Campus Crew</strong><br><span style="color:#475569;">Editorial &amp; Community Team</span></p>
+    </div>
+  </div>
+</body>
+</html>"""
+    return subject, "\n".join(plain_lines), html_body
+
+
+def _build_category_announcement_email(
+    *,
+    category_key: str,
+    recipient_name: str,
+    subject_tpl: str,
+    body_tpl: str,
+    action_label: str = "",
+    action_url: str = "",
+) -> Tuple[str, str, str]:
+    """Render category-themed Simple Announcement email with emoji & bordered Main Message box."""
+    cat = ANNOUNCEMENT_CATEGORY_MAP.get(category_key) or ANNOUNCEMENT_CATEGORIES[0]
+    emoji = cat.get("emoji", "📢")
+    accent = cat.get("accent", "#068932")
+    tint = cat.get("tint", "#f0fdf4")
+    border = cat.get("border", "#86efac")
+    header_title = cat.get("header_title", "Campus Crew · Announcement")
+
+    safe_name = recipient_name.strip() or "Campus Member"
+    subject = subject_tpl.replace("{{name}}", safe_name).replace("{{Name}}", safe_name).strip() or cat["default_subject"]
+    body_rendered = body_tpl.replace("{{name}}", safe_name).replace("{{Name}}", safe_name).strip() or cat["default_body"]
+    paragraphs = [p.strip() for p in re.split(r"\n\s*\n|\n", body_rendered) if p.strip()]
+    stamp = datetime.now(timezone.utc).strftime("%d %B %Y · %H:%M UTC")
+
+    rule = "+" + ("-" * 60) + "+"
+    plain_lines = [
+        f"{emoji} HackerRank {header_title}",
+        f"Hi {safe_name},",
+        "",
+        rule,
+        f"  {emoji} {cat['badge']}",
+        *[f"  {p}" for p in paragraphs],
+        rule,
+    ]
+    if action_url.strip():
+        plain_lines.extend(["", f"👉 {action_label.strip() or 'Open Link'}: {action_url.strip()}"])
+    plain_lines.extend([
+        "",
+        "Regards,",
+        f"{emoji} HackerRank Campus Crew Team",
+    ])
+
+    main_msg_html = "".join(
+        f'<p style="margin:0 0 10px;color:#0f172a;font-size:14.5px;line-height:1.65;">{html.escape(p)}</p>'
+        for p in paragraphs
+    )
+    cta_html = ""
+    if action_url.strip():
+        safe_url = html.escape(action_url.strip())
+        cta_html = f"""
+        <p style="margin:16px 0 6px;">
+          <a href="{safe_url}" style="display:inline-block;padding:10px 18px;background:{accent};color:#ffffff;text-decoration:none;border-radius:8px;font-weight:700;font-size:13.5px;">{emoji} {html.escape(action_label.strip() or 'View Details')}</a>
+        </p>"""
+
+    html_body = f"""<!DOCTYPE html>
+<html>
+<body style="margin:0;padding:24px;background:#f8fafc;font-family:'Segoe UI',Arial,sans-serif;">
+  <div style="max-width:600px;margin:0 auto;background:#ffffff;border:1px solid #cbd5e1;border-radius:12px;overflow:hidden;">
+    <div style="background:#0f172a;padding:15px 22px;border-bottom:3px solid {accent};">
+      <span style="color:#ffffff;font-size:18px;font-weight:800;">HackerRank</span>
+      <span style="display:inline-block;width:9px;height:13px;background:{accent};margin-left:5px;vertical-align:middle;border-radius:2px;"></span>
+      <span style="color:#e2e8f0;font-size:12.5px;font-weight:700;margin-left:10px;">{emoji} {html.escape(header_title)}</span>
+    </div>
+    <div style="padding:22px;">
+      <div style="font-size:11.5px;color:#64748b;margin-bottom:8px;">{html.escape(stamp)} · {html.escape(cat['label'])}</div>
+      <p style="margin:0 0 14px;color:#0f172a;font-size:14.5px;">Hi <strong>{html.escape(safe_name)}</strong>,</p>
+      <div style="border:2px solid {border};border-left:5px solid {accent};background:{tint};border-radius:10px;padding:16px 18px;margin:10px 0 14px;">
+        <div style="font-size:12px;font-weight:800;letter-spacing:0.06em;color:{accent};margin-bottom:8px;">{emoji} {html.escape(cat['badge'])} — MAIN MESSAGE</div>
+        {main_msg_html}
+      </div>
+      {cta_html}
+      <p style="margin:16px 0 0;font-size:13px;color:#334155;">Warm regards,<br><strong>{emoji} HackerRank Campus Crew Team</strong></p>
+    </div>
+  </div>
+</body>
+</html>"""
+    return subject, "\n".join(plain_lines), html_body
+
+
 def _build_campaign_email_content(
     *,
     mode: str,
@@ -2939,52 +3128,26 @@ def _build_campaign_email_content(
     action_url: str = "",
     newsletter_asset: Optional[Dict[str, Any]] = None,
     newsletter_url: str = "",
+    is_attached: bool = False,
 ) -> Tuple[str, str, str]:
-    """Render official HackerRank plain-text & HTML announcement or newsletter email."""
-    safe_name = recipient_name.strip() or "Member"
-    subject = subject_tpl.replace("{{name}}", safe_name).replace("{{Name}}", safe_name).strip()
-    body_rendered = body_tpl.replace("{{name}}", safe_name).replace("{{Name}}", safe_name).strip()
-    paragraphs = [p.strip() for p in re.split(r"\n\s*\n|\n", body_rendered) if p.strip()] or [
-        "Please review this official update from HackerRank OfferLetter Studio."
-    ]
-
+    """Dispatch to either dedicated Official Newsletter template or Category Announcement template."""
     if mode == "newsletter":
-        badge_text = "OFFICIAL NEWSLETTER ISSUE"
-        heading = subject or "Official Newsletter Dispatch"
-        asset_note = ""
-        if newsletter_asset:
-            size_lbl = _format_size_label(newsletter_asset.get("size_bytes", 0))
-            asset_note = f"{newsletter_asset.get('original_name', 'Newsletter')} ({size_lbl})"
-        plain_body, html_body = _build_official_system_letter(
-            heading=heading,
-            recipient_name=safe_name,
-            paragraphs=paragraphs + ([f"Attached / Hosted Newsletter Edition: {asset_note}"] if asset_note else []),
-            action_label="Download / View Newsletter" if newsletter_url else "",
-            action_url=newsletter_url,
-            footer_note=f"Category: {badge_text} · Sent via HackerRank OfferLetter Studio.",
+        return _build_newsletter_email(
+            recipient_name=recipient_name,
+            subject_tpl=subject_tpl,
+            body_tpl=body_tpl,
+            newsletter_asset=newsletter_asset,
+            newsletter_url=newsletter_url,
+            is_attached=is_attached,
         )
-    else:
-        cat = ANNOUNCEMENT_CATEGORY_MAP.get(category_key) or ANNOUNCEMENT_CATEGORIES[0]
-        badge_text = cat["badge"]
-        heading = subject or cat["default_subject"]
-        plain_body, html_body = _build_official_system_letter(
-            heading=heading,
-            recipient_name=safe_name,
-            paragraphs=paragraphs,
-            action_label=action_label.strip() if action_url.strip() else "",
-            action_url=action_url.strip(),
-            footer_note=f"Announcement Category: {cat['label']} · HackerRank OfferLetter Studio.",
-        )
-
-    # Inject subtle category badge banner above heading cleanly
-    badge_pill = (
-        f'<div style="display:inline-block;margin-bottom:10px;padding:4px 10px;'
-        f'border-radius:999px;background:#dcfce7;border:1px solid #86efac;'
-        f'color:#065f46;font-size:11px;font-weight:800;letter-spacing:0.06em;">'
-        f'{html.escape(badge_text)}</div>'
+    return _build_category_announcement_email(
+        category_key=category_key,
+        recipient_name=recipient_name,
+        subject_tpl=subject_tpl,
+        body_tpl=body_tpl,
+        action_label=action_label,
+        action_url=action_url,
     )
-    html_body = html_body.replace('<h2 style="margin:0 0 14px;', badge_pill + '<h2 style="margin:0 0 14px;', 1)
-    return subject or "Official Update", plain_body, html_body
 
 
 def _supabase_storage_cfg() -> Tuple[str, str]:
@@ -3032,6 +3195,34 @@ def api_announcements_meta():
         "direct_attach_limit_mb": NEWSLETTER_DIRECT_ATTACH_MAX // (1024 * 1024),
         "chunk_bytes": NEWSLETTER_CHUNK_BYTES,
     })
+
+
+@app.route("/api/announcements/stored-recipients", methods=["GET"])
+@_require_perm("can_send_announcements")
+def api_announcements_stored_recipients():
+    group = (request.args.get("group") or "all").strip().lower()
+    rows: List[Dict[str, str]] = []
+    seen: set[str] = set()
+
+    if group in ("all", "ambassadors"):
+        for off in list_offers(include_deleted=False):
+            c_name = re.sub(r"\s+", " ", (off.get("candidate_name") or "")).strip()
+            c_email = (off.get("candidate_email") or "").strip().lower()
+            if c_name and _is_valid_email(c_email) and c_email not in seen:
+                seen.add(c_email)
+                rows.append({"name": c_name, "email": c_email, "source": "Campus Ambassador"})
+
+    if group in ("all", "crew"):
+        for usr in list_users():
+            if (usr.get("status") or "active") != "active":
+                continue
+            u_name = re.sub(r"\s+", " ", (usr.get("full_name") or usr.get("username") or "")).strip()
+            u_email = (usr.get("email") or "").strip().lower()
+            if u_name and _is_valid_email(u_email) and u_email not in seen:
+                seen.add(u_email)
+                rows.append({"name": u_name, "email": u_email, "source": "Campus Crew"})
+
+    return jsonify({"rows": rows, "total": len(rows), "group": group})
 
 
 @app.route("/api/announcements/parse-recipients", methods=["POST"])
@@ -3293,20 +3484,36 @@ def api_send_announcement_batch():
         return jsonify({"error": "Subject and Email Message are required."}), 400
 
     newsletter_slug = (data.get("newsletter_slug") or "").strip()
-    attach_file = bool(data.get("attach_file", False))
+    attach_requested = data.get("attach_file", None)
     asset: Optional[Dict[str, Any]] = None
     attach_bytes: Optional[bytes] = None
     if mode == "newsletter":
         asset = get_newsletter_asset(newsletter_slug)
         if not asset:
             return jsonify({"error": "Please upload and select a Newsletter file first."}), 400
-        if attach_file:
-            if int(asset.get("size_bytes") or 0) > NEWSLETTER_DIRECT_ATTACH_MAX:
-                return jsonify({"error": f"Direct attachment exceeds {NEWSLETTER_DIRECT_ATTACH_MAX // (1024 * 1024)} MB SMTP safe limit; use Hosted Link mode for 20+ MB files."}), 400
+        size_val = int(asset.get("size_bytes") or 0)
+        # Auto-attach PDF/file when <= 18 MB unless user explicitly turned off attachment
+        should_attach = (size_val <= NEWSLETTER_DIRECT_ATTACH_MAX) if attach_requested is None else bool(attach_requested)
+        if should_attach:
+            if size_val > NEWSLETTER_DIRECT_ATTACH_MAX:
+                return jsonify({"error": f"Direct attachment exceeds {NEWSLETTER_DIRECT_ATTACH_MAX // (1024 * 1024)} MB SMTP safe limit; 20+ MB files must use Hosted Download Link."}), 400
             if asset.get("storage_kind") == "local":
                 p = _uploads_root() / Path(asset.get("storage_path") or "").name
                 if p.exists():
                     attach_bytes = p.read_bytes()
+            elif asset.get("storage_kind") == "supabase_storage":
+                import requests as http_req
+                sb_url, sb_secret = _supabase_storage_cfg()
+                if sb_url and sb_secret:
+                    hdrs = {"apikey": sb_secret}
+                    if sb_secret.startswith("eyJ"):
+                        hdrs["Authorization"] = f"Bearer {sb_secret}"
+                    try:
+                        dl_r = http_req.get(f"{sb_url}/storage/v1/object/newsletters/{asset['storage_path']}", headers=hdrs, timeout=20)
+                        if dl_r.ok:
+                            attach_bytes = dl_r.content
+                    except Exception:
+                        pass
 
     recipients_in = data.get("recipients") or []
     if not isinstance(recipients_in, list) or not recipients_in:
@@ -3359,6 +3566,7 @@ def api_send_announcement_batch():
                 action_url=(data.get("action_url") or "").strip(),
                 newsletter_asset=asset,
                 newsletter_url=newsletter_url,
+                is_attached=bool(attach_bytes),
             )
             msg = MIMEMultipart("mixed" if attach_bytes else "alternative")
             msg["Message-ID"] = make_msgid(domain=sender_domain)
