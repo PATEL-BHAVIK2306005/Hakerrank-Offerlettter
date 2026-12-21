@@ -7,12 +7,16 @@ import hashlib
 import hmac
 import html
 import json
+import mimetypes
 import os
 import re
 import secrets
+import shutil
 import smtplib
 import ssl
 import time
+import xml.etree.ElementTree as ET
+import zipfile
 from datetime import datetime, timedelta, timezone
 from email.mime.application import MIMEApplication
 from email.mime.multipart import MIMEMultipart
@@ -75,30 +79,37 @@ from storage import (
 from vault_store import (
     create_password_request,
     create_user,
+    delete_newsletter_asset,
     delete_role,
     delete_template,
     ensure_default_roles,
     ensure_root_super_admin,
+    get_newsletter_asset,
     get_password_request_by_id,
     get_role,
     get_setting,
     get_user,
+    increment_newsletter_download,
     is_session_active,
     issue_request_reset_token,
     list_active_sessions,
+    list_announcement_campaigns,
     list_audit_events,
     list_candidate_events,
+    list_newsletter_assets,
     list_offer_versions,
     list_password_requests,
     list_roles,
     list_templates,
     list_users,
+    log_announcement_campaign,
     log_audit_event,
     log_candidate_event,
     mark_request_completed,
     register_session,
     revoke_session,
     set_setting,
+    upsert_newsletter_asset,
     upsert_role,
     upsert_template,
     upsert_user_record,
@@ -175,7 +186,7 @@ class _VercelPathFix:
 
 app = Flask(__name__)
 app.wsgi_app = _VercelPathFix(ProxyFix(app.wsgi_app, x_proto=1, x_host=1))
-app.config["MAX_CONTENT_LENGTH"] = 10 * 1024 * 1024  # 10 MB upload limit
+app.config["MAX_CONTENT_LENGTH"] = 60 * 1024 * 1024  # 60 MB upload limit
 app.secret_key = _resolve_flask_secret_key()
 init_db()
 
@@ -266,6 +277,12 @@ def _current_user_ctx() -> Dict[str, Any]:
     user = get_user(uname)
     role_key = (user or {}).get("role_key") or session.get("role_key") or "super_admin"
     role_obj = get_role(role_key) or get_role("advocate") or {"display_name": role_key, "permissions": [], "rank_level": 10}
+    perms = set(role_obj.get("permissions") or [])
+    if role_key == "super_admin":
+        perms.update(p[0] for p in ALL_PERMISSIONS)
+    elif "can_send_bulk" in perms or role_key in ("admin", "campus_crew_admin", "hr_recruiter", "campus_coordinator"):
+        if role_key in ("admin", "campus_crew_admin", "hr_recruiter", "campus_coordinator"):
+            perms.add("can_send_announcements")
     return {
         "username": (user or {}).get("username") or uname,
         "full_name": (user or {}).get("full_name") or uname,
@@ -273,7 +290,7 @@ def _current_user_ctx() -> Dict[str, Any]:
         "role_key": role_key,
         "role_name": role_obj.get("display_name") or role_key,
         "campus_scope": (user or {}).get("campus_scope") or "",
-        "permissions": set(role_obj.get("permissions") or []),
+        "permissions": perms,
         "rank_level": int(role_obj.get("rank_level") or 10),
         "two_factor_enabled": bool((user or {}).get("two_factor_enabled")),
         "two_factor_method": (user or {}).get("two_factor_method") or "email",
@@ -323,6 +340,7 @@ def _require_studio_auth():
         path in ("/login", "/logout", "/login/verify-2fa", "/login/send-email-otp", "/request-access", "/forgot-password")
         or path.startswith("/set-password/")
         or path.startswith("/verify/")
+        or path.startswith("/newsletter/")
         or path.startswith("/static/")
         or path.startswith("/offer/")
         or (path.startswith("/api/offer/") and path.endswith("/respond"))
@@ -619,6 +637,7 @@ def _asset_version() -> int:
     static_files = [
         BASE_DIR / "static" / "js" / "editor.js",
         BASE_DIR / "static" / "js" / "studio_rbac.js",
+        BASE_DIR / "static" / "js" / "studio_announcements.js",
         BASE_DIR / "static" / "css" / "style.css",
     ]
     return max((int(p.stat().st_mtime) for p in static_files if p.exists()), default=1)
@@ -2718,6 +2737,710 @@ def api_bulk_send_offers():
             "results": results,
         }
     )
+
+
+ANNOUNCEMENT_CATEGORIES: List[Dict[str, str]] = [
+    {
+        "key": "general",
+        "label": "1. General Announcement",
+        "badge": "GENERAL ANNOUNCEMENT",
+        "default_subject": "Important Official Announcement from HackerRank Campus Crew",
+        "default_body": "We are pleased to share an important update with you.\n\nPlease review the details carefully and reach out to your coordinator if you have any questions.",
+    },
+    {
+        "key": "event",
+        "label": "2. Event & Workshop Drive",
+        "badge": "EVENT & WORKSHOP",
+        "default_subject": "You're Invited: Upcoming HackerRank Campus Event & Session",
+        "default_body": "We are excited to invite you to our upcoming technical session and campus drive.\n\nMark your calendar, complete your registration early, and join us live.",
+    },
+    {
+        "key": "deadline",
+        "label": "3. Deadline / Urgent Reminder",
+        "badge": "URGENT DEADLINE",
+        "default_subject": "Action Required: Upcoming Submission Deadline Reminder",
+        "default_body": "This is a timely reminder regarding your upcoming submission deadline.\n\nPlease ensure all required steps are completed before the cutoff window closes.",
+    },
+    {
+        "key": "policy",
+        "label": "4. Policy & Governance Update",
+        "badge": "POLICY UPDATE",
+        "default_subject": "Official Program Guidelines & Policy Update",
+        "default_body": "Please take note of the updated program guidelines and compliance instructions effective immediately.\n\nReview the updated expectations so your campus records remain in good standing.",
+    },
+    {
+        "key": "recognition",
+        "label": "5. Recognition & Results",
+        "badge": "RECOGNITION & RESULTS",
+        "default_subject": "Congratulations: Official Shortlist & Recognition Announcement",
+        "default_body": "Congratulations to our standout contributors and shortlisted participants!\n\nThank you for your continued dedication and impact in the HackerRank community.",
+    },
+]
+ANNOUNCEMENT_CATEGORY_MAP: Dict[str, Dict[str, str]] = {c["key"]: c for c in ANNOUNCEMENT_CATEGORIES}
+NEWSLETTER_MAX_BYTES = 50 * 1024 * 1024
+NEWSLETTER_DIRECT_ATTACH_MAX = 18 * 1024 * 1024
+NEWSLETTER_CHUNK_BYTES = 1572864  # 1.5 MB chunks (safe under Vercel 4.5 MB request cap)
+NEWSLETTER_ALLOWED_EXTS = {".pdf", ".pptx", ".ppt", ".docx", ".doc", ".zip", ".png", ".jpg", ".jpeg", ".webp", ".txt"}
+
+
+def _uploads_root() -> Path:
+    base = Path("/tmp/offer_studio_uploads") if os.getenv("VERCEL") else (BASE_DIR / "uploads")
+    target = base / "newsletters"
+    target.mkdir(parents=True, exist_ok=True)
+    return target
+
+
+def _chunks_root() -> Path:
+    base = Path("/tmp/offer_studio_uploads") if os.getenv("VERCEL") else (BASE_DIR / "uploads")
+    target = base / "newsletter_chunks"
+    target.mkdir(parents=True, exist_ok=True)
+    return target
+
+
+def _format_size_label(size_bytes: int) -> str:
+    b = max(0, int(size_bytes or 0))
+    if b >= 1024 * 1024:
+        return f"{b / (1024 * 1024):.2f} MB"
+    if b >= 1024:
+        return f"{b / 1024:.1f} KB"
+    return f"{b} B"
+
+
+def _xlsx_to_matrix(raw_bytes: bytes) -> List[List[str]]:
+    """Parse first worksheet of an .xlsx workbook using Python stdlib zipfile + ElementTree."""
+    matrix: List[List[str]] = []
+    with zipfile.ZipFile(io.BytesIO(raw_bytes), "r") as zf:
+        shared_strings: List[str] = []
+        if "xl/sharedStrings.xml" in zf.namelist():
+            root = ET.fromstring(zf.read("xl/sharedStrings.xml"))
+            for si in root.iter():
+                if si.tag.endswith("}si") or si.tag == "si":
+                    parts = [t.text or "" for t in si.iter() if t.tag.endswith("}t") or t.tag == "t"]
+                    shared_strings.append("".join(parts))
+
+        sheet_names = sorted(
+            [n for n in zf.namelist() if n.startswith("xl/worksheets/sheet") and n.endswith(".xml")]
+        )
+        if not sheet_names:
+            return matrix
+        sheet_root = ET.fromstring(zf.read(sheet_names[0]))
+        for row_el in sheet_root.iter():
+            if not (row_el.tag.endswith("}row") or row_el.tag == "row"):
+                continue
+            row_vals: Dict[int, str] = {}
+            max_col = -1
+            for c_el in row_el:
+                if not (c_el.tag.endswith("}c") or c_el.tag == "c"):
+                    continue
+                ref = c_el.attrib.get("r", "")
+                col_letters = "".join(ch for ch in ref if ch.isalpha()).upper()
+                col_idx = 0
+                for ch in col_letters:
+                    col_idx = col_idx * 26 + (ord(ch) - ord("A") + 1)
+                col_idx = (col_idx - 1) if col_idx > 0 else (max_col + 1)
+                max_col = max(max_col, col_idx)
+
+                c_type = c_el.attrib.get("t", "")
+                val = ""
+                if c_type == "inlineStr":
+                    val = "".join(t.text or "" for t in c_el.iter() if t.tag.endswith("}t") or t.tag == "t")
+                else:
+                    v_el = next((ch for ch in c_el if ch.tag.endswith("}v") or ch.tag == "v"), None)
+                    raw_v = (v_el.text or "") if v_el is not None else ""
+                    if c_type == "s" and raw_v.isdigit():
+                        idx_s = int(raw_v)
+                        val = shared_strings[idx_s] if 0 <= idx_s < len(shared_strings) else ""
+                    else:
+                        val = raw_v
+                row_vals[col_idx] = val.strip()
+            if max_col >= 0:
+                matrix.append([row_vals.get(i, "") for i in range(max_col + 1)])
+    return matrix
+
+
+def _parse_name_email_rows(raw_text: str = "", filename: str = "", raw_bytes: bytes = b"") -> Dict[str, Any]:
+    """Parse pasted text, CSV/TSV, or XLSX strictly extracting Name and Email ID."""
+    matrix: List[List[str]] = []
+    ext = Path(filename or "").suffix.lower()
+    if raw_bytes and ext == ".xlsx":
+        matrix = _xlsx_to_matrix(raw_bytes)
+    else:
+        text_data = raw_text or raw_bytes.decode("utf-8-sig", errors="replace")
+        lines = [ln for ln in text_data.splitlines() if ln.strip()]
+        if lines:
+            sample = "\n".join(lines[:10])
+            delim = "\t" if "\t" in sample else ("," if "," in sample else ";")
+            reader = csv.reader(lines, delimiter=delim)
+            matrix = [[c.strip() for c in row] for row in reader if any(c.strip() for c in row)]
+
+    if not matrix:
+        return {"rows": [], "duplicates_skipped": 0, "invalid_rows": []}
+
+    name_idx = 0
+    email_idx = 1
+    start_row = 0
+    first_lower = [c.lower().strip() for c in matrix[0]]
+    has_header = any(
+        any(tok in cell for tok in ("email", "e-mail", "mail", "name", "student", "candidate"))
+        for cell in first_lower
+    ) and not any(_is_valid_email(cell) for cell in matrix[0])
+    if has_header:
+        start_row = 1
+        for idx, hdr in enumerate(first_lower):
+            if any(k in hdr for k in ("email", "e-mail", "mail id")):
+                email_idx = idx
+            elif "name" in hdr:
+                name_idx = idx
+        if name_idx == email_idx:
+            name_idx = 1 if email_idx == 0 else 0
+
+    rows: List[Dict[str, str]] = []
+    seen_emails: set[str] = set()
+    duplicates_skipped = 0
+    invalid_rows: List[str] = []
+
+    for r_num, cells in enumerate(matrix[start_row:], start=start_row + 1):
+        clean_cells = [c.strip() for c in cells]
+        if not any(clean_cells):
+            continue
+        raw_name = clean_cells[name_idx] if name_idx < len(clean_cells) else ""
+        raw_email = clean_cells[email_idx] if email_idx < len(clean_cells) else ""
+        # Handle reversed 2-column row or single email cell gracefully
+        if not _is_valid_email(raw_email) and _is_valid_email(raw_name):
+            raw_name, raw_email = raw_email, raw_name
+        elif len(clean_cells) == 2 and not raw_email and _is_valid_email(clean_cells[1]):
+            raw_email = clean_cells[1]
+
+        email_norm = raw_email.strip().lower()
+        name_clean = re.sub(r"\s+", " ", raw_name).strip()
+        if not _is_valid_email(email_norm):
+            invalid_rows.append(f"Row {r_num}: invalid Email ID '{raw_email or '-'}'")
+            continue
+        if not name_clean:
+            invalid_rows.append(f"Row {r_num}: missing Name for '{email_norm}'")
+            continue
+        if email_norm in seen_emails:
+            duplicates_skipped += 1
+            continue
+        seen_emails.add(email_norm)
+        rows.append({"name": name_clean, "email": email_norm})
+
+    return {"rows": rows, "duplicates_skipped": duplicates_skipped, "invalid_rows": invalid_rows}
+
+
+def _build_campaign_email_content(
+    *,
+    mode: str,
+    category_key: str,
+    recipient_name: str,
+    subject_tpl: str,
+    body_tpl: str,
+    action_label: str = "",
+    action_url: str = "",
+    newsletter_asset: Optional[Dict[str, Any]] = None,
+    newsletter_url: str = "",
+) -> Tuple[str, str, str]:
+    """Render official HackerRank plain-text & HTML announcement or newsletter email."""
+    safe_name = recipient_name.strip() or "Member"
+    subject = subject_tpl.replace("{{name}}", safe_name).replace("{{Name}}", safe_name).strip()
+    body_rendered = body_tpl.replace("{{name}}", safe_name).replace("{{Name}}", safe_name).strip()
+    paragraphs = [p.strip() for p in re.split(r"\n\s*\n|\n", body_rendered) if p.strip()] or [
+        "Please review this official update from HackerRank OfferLetter Studio."
+    ]
+
+    if mode == "newsletter":
+        badge_text = "OFFICIAL NEWSLETTER ISSUE"
+        heading = subject or "Official Newsletter Dispatch"
+        asset_note = ""
+        if newsletter_asset:
+            size_lbl = _format_size_label(newsletter_asset.get("size_bytes", 0))
+            asset_note = f"{newsletter_asset.get('original_name', 'Newsletter')} ({size_lbl})"
+        plain_body, html_body = _build_official_system_letter(
+            heading=heading,
+            recipient_name=safe_name,
+            paragraphs=paragraphs + ([f"Attached / Hosted Newsletter Edition: {asset_note}"] if asset_note else []),
+            action_label="Download / View Newsletter" if newsletter_url else "",
+            action_url=newsletter_url,
+            footer_note=f"Category: {badge_text} · Sent via HackerRank OfferLetter Studio.",
+        )
+    else:
+        cat = ANNOUNCEMENT_CATEGORY_MAP.get(category_key) or ANNOUNCEMENT_CATEGORIES[0]
+        badge_text = cat["badge"]
+        heading = subject or cat["default_subject"]
+        plain_body, html_body = _build_official_system_letter(
+            heading=heading,
+            recipient_name=safe_name,
+            paragraphs=paragraphs,
+            action_label=action_label.strip() if action_url.strip() else "",
+            action_url=action_url.strip(),
+            footer_note=f"Announcement Category: {cat['label']} · HackerRank OfferLetter Studio.",
+        )
+
+    # Inject subtle category badge banner above heading cleanly
+    badge_pill = (
+        f'<div style="display:inline-block;margin-bottom:10px;padding:4px 10px;'
+        f'border-radius:999px;background:#dcfce7;border:1px solid #86efac;'
+        f'color:#065f46;font-size:11px;font-weight:800;letter-spacing:0.06em;">'
+        f'{html.escape(badge_text)}</div>'
+    )
+    html_body = html_body.replace('<h2 style="margin:0 0 14px;', badge_pill + '<h2 style="margin:0 0 14px;', 1)
+    return subject or "Official Update", plain_body, html_body
+
+
+def _supabase_storage_cfg() -> Tuple[str, str]:
+    url = os.getenv("SUPABASE_URL", "").strip().rstrip("/")
+    secret = os.getenv("SUPABASE_SECRET_KEY", "").strip()
+    return url, secret
+
+
+def _ensure_sb_newsletter_bucket() -> bool:
+    import requests as http_req
+    sb_url, sb_secret = _supabase_storage_cfg()
+    if not (sb_url and sb_secret and "•" not in sb_secret):
+        return False
+    hdrs = {"apikey": sb_secret, "Content-Type": "application/json"}
+    if sb_secret.startswith("eyJ"):
+        hdrs["Authorization"] = f"Bearer {sb_secret}"
+    try:
+        r = http_req.post(
+            f"{sb_url}/storage/v1/bucket",
+            headers=hdrs,
+            json={"id": "newsletters", "name": "newsletters", "public": False},
+            timeout=5,
+        )
+        return r.status_code in (200, 201, 409)
+    except Exception:
+        return False
+
+
+@app.route("/api/announcements/meta", methods=["GET"])
+@_require_perm("can_send_announcements")
+def api_announcements_meta():
+    assets = list_newsletter_assets(limit=30)
+    base_url = request.host_url.rstrip("/")
+    enriched = []
+    for a in assets:
+        row = dict(a)
+        row["size_label"] = _format_size_label(row.get("size_bytes", 0))
+        row["download_url"] = f"{base_url}/newsletter/{row['slug']}"
+        enriched.append(row)
+    return jsonify({
+        "categories": ANNOUNCEMENT_CATEGORIES,
+        "newsletters": enriched,
+        "campaigns": list_announcement_campaigns(limit=20),
+        "max_upload_mb": NEWSLETTER_MAX_BYTES // (1024 * 1024),
+        "direct_attach_limit_mb": NEWSLETTER_DIRECT_ATTACH_MAX // (1024 * 1024),
+        "chunk_bytes": NEWSLETTER_CHUNK_BYTES,
+    })
+
+
+@app.route("/api/announcements/parse-recipients", methods=["POST"])
+@_require_perm("can_send_announcements")
+def api_parse_announcement_recipients():
+    raw_text = ""
+    filename = ""
+    raw_bytes = b""
+    if request.files and "file" in request.files:
+        f = request.files["file"]
+        filename = f.filename or "recipients.csv"
+        raw_bytes = f.read()
+        if len(raw_bytes) > 10 * 1024 * 1024:
+            return jsonify({"error": "Recipient list file must be under 10 MB."}), 400
+    else:
+        payload = request.get_json(silent=True) or {}
+        raw_text = payload.get("text") or ""
+
+    parsed = _parse_name_email_rows(raw_text=raw_text, filename=filename, raw_bytes=raw_bytes)
+    return jsonify(parsed)
+
+
+@app.route("/api/announcements/newsletter/upload-init", methods=["POST"])
+@_require_perm("can_send_announcements")
+def api_newsletter_upload_init():
+    data = request.get_json(silent=True) or {}
+    raw_name = Path(data.get("filename") or "newsletter.pdf").name
+    ext = Path(raw_name).suffix.lower()
+    if ext not in NEWSLETTER_ALLOWED_EXTS:
+        return jsonify({"error": f"Unsupported file format '{ext}'. Allowed: {', '.join(sorted(NEWSLETTER_ALLOWED_EXTS))}"}), 400
+    size_bytes = int(data.get("size_bytes") or 0)
+    if size_bytes <= 0 or size_bytes > NEWSLETTER_MAX_BYTES:
+        return jsonify({"error": f"File size must be between 1 byte and {NEWSLETTER_MAX_BYTES // (1024 * 1024)} MB."}), 400
+
+    safe_stem = re.sub(r"[^a-zA-Z0-9_-]+", "_", Path(raw_name).stem).strip("_") or "Newsletter"
+    slug = f"nl-{int(time.time())}-{secrets.token_hex(3)}"
+    stored_name = f"{slug}_{safe_stem}{ext}"
+    content_type = (data.get("content_type") or "").strip() or (mimetypes.guess_type(raw_name)[0] or "application/octet-stream")
+
+    # Prefer Supabase Storage Signed Upload URL when configured (bypasses Vercel 4.5 MB limit for 20+ MB files)
+    if not bool(data.get("force_chunked")) and _ensure_sb_newsletter_bucket():
+        import requests as http_req
+        sb_url, sb_secret = _supabase_storage_cfg()
+        hdrs = {"apikey": sb_secret, "Content-Type": "application/json"}
+        if sb_secret.startswith("eyJ"):
+            hdrs["Authorization"] = f"Bearer {sb_secret}"
+        try:
+            r = http_req.post(
+                f"{sb_url}/storage/v1/object/upload/sign/newsletters/{stored_name}",
+                headers=hdrs,
+                timeout=6,
+            )
+            if r.ok:
+                sign_data = r.json() or {}
+                rel_url = sign_data.get("url") or ""
+                full_upload_url = rel_url if rel_url.startswith("http") else f"{sb_url}/storage/v1{rel_url}"
+                return jsonify({
+                    "mode": "supabase_signed",
+                    "upload_url": full_upload_url,
+                    "storage_path": stored_name,
+                    "slug": slug,
+                    "content_type": content_type,
+                    "chunk_bytes": NEWSLETTER_CHUNK_BYTES,
+                })
+        except Exception:
+            pass
+
+    if os.getenv("VERCEL") and size_bytes > 4 * 1024 * 1024:
+        # On Vercel ephemeral /tmp won't persist across serverless invocations cleanly,
+        # so still allow chunked temp testing unless Supabase Storage is ready.
+        pass
+
+    upload_id = secrets.token_hex(12)
+    (_chunks_root() / upload_id).mkdir(parents=True, exist_ok=True)
+    return jsonify({
+        "mode": "chunked",
+        "upload_id": upload_id,
+        "slug": slug,
+        "storage_path": stored_name,
+        "content_type": content_type,
+        "chunk_bytes": NEWSLETTER_CHUNK_BYTES,
+    })
+
+
+@app.route("/api/announcements/newsletter/upload-chunk", methods=["POST"])
+@_require_perm("can_send_announcements")
+def api_newsletter_upload_chunk():
+    upload_id = re.sub(r"[^a-f0-9]", "", request.form.get("upload_id") or "")
+    chunk_index = request.form.get("chunk_index", "")
+    if not upload_id or not str(chunk_index).isdigit() or "chunk" not in request.files:
+        return jsonify({"error": "Invalid chunk upload payload."}), 400
+    chunk_dir = _chunks_root() / upload_id
+    if not chunk_dir.exists():
+        return jsonify({"error": "Upload session expired or missing."}), 404
+    part_path = chunk_dir / f"part_{int(chunk_index):06d}"
+    request.files["chunk"].save(part_path)
+    return jsonify({"ok": True, "chunk_index": int(chunk_index)})
+
+
+@app.route("/api/announcements/newsletter/upload-complete", methods=["POST"])
+@_require_perm("can_send_announcements")
+def api_newsletter_upload_complete():
+    ctx = _current_user_ctx()
+    data = request.get_json(silent=True) or {}
+    mode = (data.get("mode") or "chunked").strip()
+    slug = re.sub(r"[^a-zA-Z0-9_-]", "", data.get("slug") or "")
+    original_name = Path(data.get("filename") or "newsletter.pdf").name
+    content_type = (data.get("content_type") or "application/pdf").strip()
+    storage_path = Path(data.get("storage_path") or f"{slug}_{original_name}").name
+    size_bytes = int(data.get("size_bytes") or 0)
+
+    if not slug:
+        return jsonify({"error": "Missing newsletter slug."}), 400
+
+    if mode == "chunked":
+        upload_id = re.sub(r"[^a-f0-9]", "", data.get("upload_id") or "")
+        total_chunks = int(data.get("total_chunks") or 0)
+        chunk_dir = _chunks_root() / upload_id
+        if not upload_id or not chunk_dir.exists() or total_chunks <= 0:
+            return jsonify({"error": "Chunk session missing."}), 400
+        dest_file = _uploads_root() / storage_path
+        written = 0
+        with open(dest_file, "wb") as out_f:
+            for idx in range(total_chunks):
+                part_file = chunk_dir / f"part_{idx:06d}"
+                if not part_file.exists():
+                    return jsonify({"error": f"Missing upload chunk {idx}."}), 400
+                chunk_bytes = part_file.read_bytes()
+                written += len(chunk_bytes)
+                out_f.write(chunk_bytes)
+        shutil.rmtree(chunk_dir, ignore_errors=True)
+        size_bytes = written
+        storage_kind = "local"
+    else:
+        storage_kind = "supabase_storage"
+
+    asset = upsert_newsletter_asset(
+        slug=slug,
+        original_name=original_name,
+        content_type=content_type,
+        size_bytes=size_bytes,
+        storage_kind=storage_kind,
+        storage_path=storage_path,
+        uploaded_by=ctx["username"],
+    )
+    asset = dict(asset)
+    asset["size_label"] = _format_size_label(size_bytes)
+    asset["download_url"] = f"{request.host_url.rstrip('/')}/newsletter/{slug}"
+    _audit("newsletter_uploaded", "newsletter", slug, details=f"{original_name} ({asset['size_label']}, {storage_kind})")
+    return jsonify({"ok": True, "asset": asset})
+
+
+@app.route("/api/announcements/newsletter/<slug>", methods=["DELETE"])
+@_require_perm("can_send_announcements")
+def api_delete_newsletter(slug: str):
+    asset = get_newsletter_asset(slug)
+    if not asset:
+        return jsonify({"error": "Newsletter file not found."}), 404
+    if asset.get("storage_kind") == "local":
+        p = _uploads_root() / Path(asset.get("storage_path") or "").name
+        if p.exists():
+            p.unlink(missing_ok=True)
+    elif asset.get("storage_kind") == "supabase_storage":
+        import requests as http_req
+        sb_url, sb_secret = _supabase_storage_cfg()
+        if sb_url and sb_secret:
+            hdrs = {"apikey": sb_secret}
+            if sb_secret.startswith("eyJ"):
+                hdrs["Authorization"] = f"Bearer {sb_secret}"
+            try:
+                http_req.delete(f"{sb_url}/storage/v1/object/newsletters/{asset['storage_path']}", headers=hdrs, timeout=5)
+            except Exception:
+                pass
+    delete_newsletter_asset(slug)
+    _audit("newsletter_deleted", "newsletter", slug)
+    return jsonify({"deleted": True})
+
+
+@app.route("/newsletter/<slug>", methods=["GET"])
+def download_newsletter_asset(slug: str):
+    asset = get_newsletter_asset(slug)
+    if not asset:
+        return "Newsletter file not found.", 404
+    increment_newsletter_download(slug)
+
+    if asset.get("storage_kind") == "supabase_storage":
+        import requests as http_req
+        sb_url, sb_secret = _supabase_storage_cfg()
+        hdrs = {"apikey": sb_secret, "Content-Type": "application/json"}
+        if sb_secret.startswith("eyJ"):
+            hdrs["Authorization"] = f"Bearer {sb_secret}"
+        try:
+            r = http_req.post(
+                f"{sb_url}/storage/v1/object/sign/newsletters/{asset['storage_path']}",
+                headers=hdrs,
+                json={"expiresIn": 600},
+                timeout=6,
+            )
+            if r.ok:
+                signed_rel = (r.json() or {}).get("signedURL") or ""
+                if signed_rel:
+                    signed_abs = signed_rel if signed_rel.startswith("http") else f"{sb_url}/storage/v1{signed_rel}"
+                    return redirect(signed_abs)
+        except Exception:
+            pass
+        return "Unable to retrieve hosted newsletter file.", 502
+
+    local_path = _uploads_root() / Path(asset.get("storage_path") or "").name
+    if not local_path.exists():
+        return "Newsletter file missing on server storage.", 404
+    return send_file(
+        local_path,
+        mimetype=asset.get("content_type") or "application/octet-stream",
+        as_attachment=True,
+        download_name=asset.get("original_name") or local_path.name,
+    )
+
+
+@app.route("/api/announcements/preview", methods=["POST"])
+@_require_perm("can_send_announcements")
+def api_preview_announcement_email():
+    data = request.get_json(silent=True) or {}
+    mode = (data.get("mode") or "announcement").strip()
+    category_key = (data.get("category") or "general").strip()
+    recipient_name = (data.get("sample_name") or "Aarav Sharma").strip()
+    subject_tpl = (data.get("subject") or "").strip()
+    body_tpl = (data.get("body") or "").strip()
+    newsletter_slug = (data.get("newsletter_slug") or "").strip()
+    asset = get_newsletter_asset(newsletter_slug) if (mode == "newsletter" and newsletter_slug) else None
+    newsletter_url = f"{request.host_url.rstrip('/')}/newsletter/{asset['slug']}" if asset else ""
+
+    subject, plain_body, html_body = _build_campaign_email_content(
+        mode=mode,
+        category_key=category_key,
+        recipient_name=recipient_name,
+        subject_tpl=subject_tpl,
+        body_tpl=body_tpl,
+        action_label=(data.get("action_label") or "").strip(),
+        action_url=(data.get("action_url") or "").strip(),
+        newsletter_asset=asset,
+        newsletter_url=newsletter_url,
+    )
+    return jsonify({"subject": subject, "plain_body": plain_body, "html_body": html_body})
+
+
+@app.route("/api/announcements/send-batch", methods=["POST"])
+@_require_perm("can_send_announcements")
+def api_send_announcement_batch():
+    ctx = _current_user_ctx()
+    data = request.get_json(silent=True) or {}
+    mode = "newsletter" if (data.get("mode") or "").strip() == "newsletter" else "announcement"
+    category_key = (data.get("category") or "general").strip()
+    if mode == "announcement" and category_key not in ANNOUNCEMENT_CATEGORY_MAP:
+        return jsonify({"error": "Invalid announcement category (select 1 of the 5 categories)."}), 400
+
+    subject_tpl = (data.get("subject") or "").strip()
+    body_tpl = (data.get("body") or "").strip()
+    if not subject_tpl or not body_tpl:
+        return jsonify({"error": "Subject and Email Message are required."}), 400
+
+    newsletter_slug = (data.get("newsletter_slug") or "").strip()
+    attach_file = bool(data.get("attach_file", False))
+    asset: Optional[Dict[str, Any]] = None
+    attach_bytes: Optional[bytes] = None
+    if mode == "newsletter":
+        asset = get_newsletter_asset(newsletter_slug)
+        if not asset:
+            return jsonify({"error": "Please upload and select a Newsletter file first."}), 400
+        if attach_file:
+            if int(asset.get("size_bytes") or 0) > NEWSLETTER_DIRECT_ATTACH_MAX:
+                return jsonify({"error": f"Direct attachment exceeds {NEWSLETTER_DIRECT_ATTACH_MAX // (1024 * 1024)} MB SMTP safe limit; use Hosted Link mode for 20+ MB files."}), 400
+            if asset.get("storage_kind") == "local":
+                p = _uploads_root() / Path(asset.get("storage_path") or "").name
+                if p.exists():
+                    attach_bytes = p.read_bytes()
+
+    recipients_in = data.get("recipients") or []
+    if not isinstance(recipients_in, list) or not recipients_in:
+        return jsonify({"error": "Add at least one recipient with Name and Email ID."}), 400
+
+    cleaned: List[Dict[str, str]] = []
+    seen: set[str] = set()
+    for idx, row in enumerate(recipients_in, start=1):
+        if not isinstance(row, dict):
+            return jsonify({"error": f"Row {idx}: invalid recipient payload."}), 400
+        r_name = re.sub(r"\s+", " ", (row.get("name") or "")).strip()
+        r_email = (row.get("email") or "").strip().lower()
+        if not r_name:
+            return jsonify({"error": f"Row {idx}: Name is required."}), 400
+        if not _is_valid_email(r_email):
+            return jsonify({"error": f"Row {idx}: Invalid Email ID '{r_email}'."}), 400
+        if r_email in seen:
+            continue
+        seen.add(r_email)
+        cleaned.append({"name": r_name, "email": r_email})
+
+    smtp_cfg, err = _resolve_smtp_settings(data.get("smtp") or {})
+    if err:
+        return jsonify({"error": err}), 400
+
+    batch_id = re.sub(r"[^a-zA-Z0-9_-]", "", data.get("batch_id") or "") or f"{'nl' if mode == 'newsletter' else 'ann'}-{int(time.time())}"
+    base_url = request.host_url.rstrip("/")
+    newsletter_url = f"{base_url}/newsletter/{asset['slug']}" if asset else ""
+    sender_domain = smtp_cfg["username"].split("@", 1)[1] if "@" in smtp_cfg["username"] else "localhost"
+    envelope_from = smtp_cfg["username"] if "@" in smtp_cfg["username"] else smtp_cfg["from_email"]
+    reply_to_addr = smtp_cfg["from_email"] if smtp_cfg["from_email"].lower() != envelope_from.lower() else ""
+
+    try:
+        client = _open_smtp_client(smtp_cfg)
+    except Exception as exc:
+        return jsonify({"error": f"SMTP connection failed: {_format_smtp_error(exc)}"}), 400
+
+    results: List[Dict[str, Any]] = []
+    sent_count = 0
+    failed_count = 0
+    try:
+        for pos, rec in enumerate(cleaned):
+            subj, plain_body, html_body = _build_campaign_email_content(
+                mode=mode,
+                category_key=category_key,
+                recipient_name=rec["name"],
+                subject_tpl=subject_tpl,
+                body_tpl=body_tpl,
+                action_label=(data.get("action_label") or "").strip(),
+                action_url=(data.get("action_url") or "").strip(),
+                newsletter_asset=asset,
+                newsletter_url=newsletter_url,
+            )
+            msg = MIMEMultipart("mixed" if attach_bytes else "alternative")
+            msg["Message-ID"] = make_msgid(domain=sender_domain)
+            msg["Date"] = formatdate(localtime=True)
+            msg["Subject"] = subj
+            msg["From"] = formataddr((smtp_cfg["from_name"], envelope_from))
+            msg["To"] = rec["email"]
+            msg["Reply-To"] = reply_to_addr or envelope_from
+            if attach_bytes and asset:
+                alt = MIMEMultipart("alternative")
+                alt.attach(MIMEText(plain_body, "plain", "utf-8"))
+                alt.attach(MIMEText(html_body, "html", "utf-8"))
+                msg.attach(alt)
+                maintype, subtype = (asset.get("content_type") or "application/octet-stream").split("/", 1) if "/" in (asset.get("content_type") or "") else ("application", "octet-stream")
+                part = MIMEApplication(attach_bytes, _subtype=subtype)
+                part.add_header("Content-Disposition", "attachment", filename=asset.get("original_name") or "newsletter.pdf")
+                msg.attach(part)
+            else:
+                msg.attach(MIMEText(plain_body, "plain", "utf-8"))
+                msg.attach(MIMEText(html_body, "html", "utf-8"))
+
+            try:
+                try:
+                    refused = client.sendmail(envelope_from, [rec["email"]], msg.as_string())
+                except smtplib.SMTPServerDisconnected:
+                    client = _open_smtp_client(smtp_cfg)
+                    refused = client.sendmail(envelope_from, [rec["email"]], msg.as_string())
+                if refused and rec["email"] in refused:
+                    raise RuntimeError(f"Mailbox rejected: {refused[rec['email']]}")
+                log_dispatch(
+                    offer_id=None,
+                    batch_id=batch_id,
+                    recipient_email=rec["email"],
+                    cc_emails="",
+                    subject=subj,
+                    attachment_name=(asset.get("original_name") if asset else f"cat:{category_key}"),
+                    delivery_status="sent",
+                )
+                sent_count += 1
+                results.append({"name": rec["name"], "email": rec["email"], "ok": True})
+            except Exception as exc:
+                err_txt = _format_smtp_error(exc)
+                log_dispatch(
+                    offer_id=None,
+                    batch_id=batch_id,
+                    recipient_email=rec["email"],
+                    cc_emails="",
+                    subject=subj,
+                    attachment_name=(asset.get("original_name") if asset else f"cat:{category_key}"),
+                    delivery_status="failed",
+                    error_message=err_txt,
+                )
+                failed_count += 1
+                results.append({"name": rec["name"], "email": rec["email"], "ok": False, "error": err_txt})
+
+            if pos < len(cleaned) - 1:
+                time.sleep(0.15)
+    finally:
+        try:
+            client.quit()
+        except Exception:
+            pass
+
+    log_announcement_campaign(
+        batch_id=batch_id,
+        mode=mode,
+        category=("newsletter" if mode == "newsletter" else category_key),
+        subject=subject_tpl,
+        newsletter_slug=newsletter_slug,
+        total_count=len(cleaned),
+        sent_count=sent_count,
+        failed_count=failed_count,
+        sent_by=ctx["username"],
+    )
+    _audit(f"{mode}_batch_sent", mode, batch_id, details=f"sent={sent_count}, failed={failed_count}")
+    return jsonify({
+        "ok": True,
+        "batch_id": batch_id,
+        "sent_count": sent_count,
+        "failed_count": failed_count,
+        "results": results,
+    })
 
 
 if __name__ == "__main__":

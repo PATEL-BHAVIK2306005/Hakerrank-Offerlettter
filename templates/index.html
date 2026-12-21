@@ -894,6 +894,8 @@
           <button type="button" class="data-tab-btn" data-gov-tab="team">Team &amp; Requests</button>
           <button type="button" class="data-tab-btn" data-gov-tab="roles">Custom Roles</button>
           <button type="button" class="data-tab-btn" data-gov-tab="analytics">Analytics &amp; Audit</button>
+          <button type="button" class="data-tab-btn" data-gov-tab="announcements">Announcement (5 Cat)</button>
+          <button type="button" class="data-tab-btn" data-gov-tab="newsletter">Newsletter (20MB+)</button>
           <button type="button" class="data-tab-btn" data-gov-tab="security">2FA &amp; Recycle Bin</button>
         </div>
 
@@ -1128,6 +1130,181 @@
             </div>
           </div>
         </div>
+
+        <!-- Tab 8: Announcement via Email (5 Categories + Simple / Bulk Name & Email ID) -->
+        <div class="gov-panel" data-gov-panel="announcements" hidden>
+          <div class="ann-cat-bar" id="annCategoryBar" role="tablist" aria-label="5 Announcement Categories">
+            <button type="button" class="ann-cat-pill active" data-ann-cat="general">1. General Announcement</button>
+            <button type="button" class="ann-cat-pill" data-ann-cat="event">2. Event &amp; Workshop Drive</button>
+            <button type="button" class="ann-cat-pill" data-ann-cat="deadline">3. Deadline / Urgent Reminder</button>
+            <button type="button" class="ann-cat-pill" data-ann-cat="policy">4. Policy &amp; Governance Update</button>
+            <button type="button" class="ann-cat-pill" data-ann-cat="recognition">5. Recognition &amp; Results</button>
+          </div>
+          <div class="db-portal-split">
+            <div class="db-subpanel">
+              <div class="db-subpanel-head">
+                <strong>Announcement Composer</strong>
+                <div class="ann-mode-switch">
+                  <button type="button" class="data-tab-btn active" id="btnAnnModeSimple">Simple Send</button>
+                  <button type="button" class="data-tab-btn" id="btnAnnModeBulk">Bulk Upload (Name &amp; Email)</button>
+                </div>
+              </div>
+              <div class="field-grid">
+                <input type="text" id="annSubjectInput" placeholder="Announcement Subject ({{name}} supported)" />
+                <textarea id="annBodyInput" rows="5" placeholder="Write your announcement email message... ({{name}} merges recipient Name)"></textarea>
+                <div style="display:grid;grid-template-columns:1fr 1.4fr;gap:8px;">
+                  <input type="text" id="annActionLabel" placeholder="Optional Button Label (e.g., Register Now)" />
+                  <input type="url" id="annActionUrl" placeholder="Optional Action URL (https://...)" />
+                </div>
+              </div>
+
+              <div id="annSimpleBox" class="field-grid" style="margin-top:10px;">
+                <div style="display:grid;grid-template-columns:1fr 1.3fr;gap:8px;">
+                  <input type="text" id="annSimpleName" placeholder="Recipient Name *" />
+                  <input type="email" id="annSimpleEmail" placeholder="Recipient Email ID *" />
+                </div>
+              </div>
+
+              <div id="annBulkBox" style="margin-top:10px;" hidden>
+                <div class="ann-bulk-bar">
+                  <span class="empty-hint" style="font-size:11.5px;">Fields: <strong>Name</strong> &amp; <strong>Email ID</strong> only</span>
+                  <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                    <label class="btn btn-secondary btn-sm file-upload-btn">
+                      Upload CSV / Excel (.xlsx)
+                      <input id="annBulkFileInput" type="file" accept=".csv,.tsv,.txt,.xlsx" hidden />
+                    </label>
+                    <button type="button" class="btn btn-secondary btn-sm" id="btnAnnBulkAddRow">+ Row</button>
+                    <button type="button" class="btn btn-ghost btn-sm" id="btnAnnBulkClear">Clear</button>
+                  </div>
+                </div>
+                <div style="display:flex;gap:6px;margin-bottom:8px;">
+                  <textarea id="annBulkPasteBox" rows="2" placeholder="Paste 2 columns from Excel/Sheets: Name [Tab] Email ID" style="flex:1;"></textarea>
+                  <button type="button" class="btn btn-secondary btn-sm" id="btnAnnBulkApplyPaste">Add Rows</button>
+                </div>
+                <div class="ann-mini-table-wrap">
+                  <table class="ann-mini-table">
+                    <thead>
+                      <tr><th>Name *</th><th>Email ID *</th><th style="width:46px;">Del</th></tr>
+                    </thead>
+                    <tbody id="annRecipientsBody"></tbody>
+                  </table>
+                </div>
+                <div id="annBulkStats" class="empty-hint" style="margin-top:5px;">0 valid recipients</div>
+              </div>
+
+              <div style="display:flex;gap:8px;align-items:center;margin-top:12px;flex-wrap:wrap;">
+                <button type="button" class="btn btn-secondary btn-sm" id="btnAnnPreview">Refresh Preview</button>
+                <button type="button" class="btn btn-primary" id="btnAnnSend" style="flex:1;">Send Announcement Email</button>
+              </div>
+              <div id="annProgressWrap" class="ann-progress-wrap" hidden>
+                <div class="ann-progress-track"><div id="annProgressBar" class="ann-progress-fill" style="width:0%;"></div></div>
+                <div id="annProgressText" class="empty-hint" style="margin-top:4px;"></div>
+              </div>
+            </div>
+
+            <div class="db-subpanel">
+              <div class="db-subpanel-head">
+                <strong>Live Official Preview &amp; Delivery Log</strong>
+                <span id="annCatBadgeReadout" class="notif-item-pill">GENERAL ANNOUNCEMENT</span>
+              </div>
+              <iframe id="annPreviewFrame" class="ann-preview-frame" title="Announcement Email Preview"></iframe>
+              <div class="db-list-scroll" id="annSendLogList" style="max-height:130px;margin-top:8px;"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Tab 9: Newsletter (20+ MB Upload + Simple Send & Bulk Send Only - Name & Email ID) -->
+        <div class="gov-panel" data-gov-panel="newsletter" hidden>
+          <div class="db-portal-split">
+            <div class="db-subpanel">
+              <div class="db-subpanel-head">
+                <strong>1. Newsletter File (20+ MB Supported · Up to 50 MB)</strong>
+                <span id="nlUploadCapBadge" class="notif-item-pill">Max 50 MB</span>
+              </div>
+              <label class="nl-dropzone" id="nlDropzone">
+                <input id="nlFileInput" type="file" accept=".pdf,.pptx,.ppt,.docx,.doc,.zip,.png,.jpg,.jpeg,.webp,.txt" hidden />
+                <div class="nl-dropzone-title">Click to Upload Newsletter File (20+ MB Supported)</div>
+                <div class="empty-hint">Supports PDF, PPTX, DOCX, ZIP, PNG/JPG up to 50 MB · Auto-chunked upload</div>
+              </label>
+              <div id="nlUploadProgressWrap" class="ann-progress-wrap" hidden>
+                <div class="ann-progress-track"><div id="nlUploadProgressBar" class="ann-progress-fill" style="width:0%;"></div></div>
+                <div id="nlUploadStatusText" class="empty-hint" style="margin-top:4px;">Preparing upload...</div>
+              </div>
+
+              <div class="field-grid" style="margin-top:10px;">
+                <div style="display:flex;gap:6px;align-items:center;">
+                  <select id="nlAssetSelect" style="flex:1;">
+                    <option value="">-- Select Uploaded Newsletter File --</option>
+                  </select>
+                  <button type="button" class="btn btn-danger btn-sm" id="btnDeleteNlAsset">Delete</button>
+                </div>
+                <div id="nlAssetMeta" class="db-mini-item-sub">No newsletter selected yet.</div>
+                <label class="checkbox-inline" style="color:#cbd5e1;font-size:12px;">
+                  <input type="checkbox" id="nlAttachFileCheck" />
+                  Also attach raw file inside email (only when ≤ 18 MB; 20+ MB files always send via Official Hosted Download Link to prevent Gmail bounce)
+                </label>
+              </div>
+            </div>
+
+            <div class="db-subpanel">
+              <div class="db-subpanel-head">
+                <strong>2. Send Newsletter (Simple Send / Bulk Send)</strong>
+                <div class="ann-mode-switch">
+                  <button type="button" class="data-tab-btn active" id="btnNlModeSimple">Simple Send</button>
+                  <button type="button" class="data-tab-btn" id="btnNlModeBulk">Bulk Send</button>
+                </div>
+              </div>
+
+              <div class="field-grid">
+                <input type="text" id="nlSubjectInput" placeholder="Newsletter Subject * ({{name}} supported)" value="HackerRank Campus Newsletter — Latest Edition" />
+                <textarea id="nlBodyInput" rows="3" placeholder="Newsletter message...">{{name}}, please find our latest official Newsletter edition available via the link below.</textarea>
+              </div>
+
+              <!-- Newsletter Simple Send: ONLY Name & Email ID -->
+              <div id="nlSimpleBox" class="field-grid" style="margin-top:10px;">
+                <div style="display:grid;grid-template-columns:1fr 1.3fr;gap:8px;">
+                  <input type="text" id="nlSimpleName" placeholder="Name *" />
+                  <input type="email" id="nlSimpleEmail" placeholder="Email ID *" />
+                </div>
+              </div>
+
+              <!-- Newsletter Bulk Send: ONLY Name & Email ID -->
+              <div id="nlBulkBox" style="margin-top:10px;" hidden>
+                <div class="ann-bulk-bar">
+                  <span class="empty-hint" style="font-size:11.5px;">Bulk Fields: <strong>Name</strong> &amp; <strong>Email ID</strong> Only</span>
+                  <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                    <label class="btn btn-secondary btn-sm file-upload-btn">
+                      Upload CSV / Excel (.xlsx)
+                      <input id="nlBulkFileInput" type="file" accept=".csv,.tsv,.txt,.xlsx" hidden />
+                    </label>
+                    <button type="button" class="btn btn-secondary btn-sm" id="btnNlBulkAddRow">+ Row</button>
+                    <button type="button" class="btn btn-ghost btn-sm" id="btnNlBulkClear">Clear</button>
+                  </div>
+                </div>
+                <div style="display:flex;gap:6px;margin-bottom:8px;">
+                  <textarea id="nlBulkPasteBox" rows="2" placeholder="Paste 2 columns: Name [Tab] Email ID" style="flex:1;"></textarea>
+                  <button type="button" class="btn btn-secondary btn-sm" id="btnNlBulkApplyPaste">Add Rows</button>
+                </div>
+                <div class="ann-mini-table-wrap">
+                  <table class="ann-mini-table">
+                    <thead>
+                      <tr><th>Name *</th><th>Email ID *</th><th style="width:46px;">Del</th></tr>
+                    </thead>
+                    <tbody id="nlRecipientsBody"></tbody>
+                  </table>
+                </div>
+                <div id="nlBulkStats" class="empty-hint" style="margin-top:5px;">0 valid recipients</div>
+              </div>
+
+              <button type="button" class="btn btn-primary" id="btnNlSend" style="width:100%;margin-top:12px;">Send Newsletter Email</button>
+              <div id="nlSendProgressWrap" class="ann-progress-wrap" hidden>
+                <div class="ann-progress-track"><div id="nlSendProgressBar" class="ann-progress-fill" style="width:0%;"></div></div>
+                <div id="nlSendProgressText" class="empty-hint" style="margin-top:4px;"></div>
+              </div>
+              <div class="db-list-scroll" id="nlSendLogList" style="max-height:110px;margin-top:8px;"></div>
+            </div>
+          </div>
+        </div>
       </div>
     </div>
   </div>
@@ -1135,5 +1312,6 @@
   <div id="toast" class="toast" hidden></div>
   <script src="{{ url_for('static', filename='js/editor.js', v=asset_v|default(1)) }}"></script>
   <script src="{{ url_for('static', filename='js/studio_rbac.js', v=asset_v|default(1)) }}"></script>
+  <script src="{{ url_for('static', filename='js/studio_announcements.js', v=asset_v|default(1)) }}"></script>
 </body>
 </html>

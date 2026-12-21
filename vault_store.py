@@ -754,3 +754,96 @@ def set_setting(key: str, value: str, actor: str = "") -> Dict[str, Any]:
         "updated_at": _now_iso(),
     }
     return _aux_upsert("studio_settings", "setting_key", key, rec)
+
+
+# ---------------------------------------------------------------------------
+# Newsletter Assets & Announcement Campaigns
+# ---------------------------------------------------------------------------
+
+def list_newsletter_assets(limit: int = 50) -> List[Dict[str, Any]]:
+    return _aux_list("newsletter_assets", order_desc=True, limit=limit)
+
+
+def get_newsletter_asset(slug: str) -> Optional[Dict[str, Any]]:
+    clean = (slug or "").strip()
+    if not clean:
+        return None
+    for item in list_newsletter_assets(limit=100):
+        if (item.get("slug") or "") == clean:
+            return item
+    return None
+
+
+def upsert_newsletter_asset(
+    *,
+    slug: str,
+    original_name: str,
+    content_type: str,
+    size_bytes: int,
+    storage_kind: str,
+    storage_path: str,
+    public_url: str = "",
+    uploaded_by: str = "",
+) -> Dict[str, Any]:
+    existing = get_newsletter_asset(slug)
+    rec = {
+        "slug": slug,
+        "original_name": original_name,
+        "content_type": content_type or "application/octet-stream",
+        "size_bytes": int(size_bytes or 0),
+        "storage_kind": storage_kind or "local",
+        "storage_path": storage_path,
+        "public_url": public_url,
+        "download_count": int(existing.get("download_count") or 0) if existing else 0,
+        "uploaded_by": uploaded_by,
+        "created_at": (existing.get("created_at") if existing else "") or _now_iso(),
+    }
+    return _aux_upsert("newsletter_assets", "slug", slug, rec)
+
+
+def increment_newsletter_download(slug: str) -> None:
+    item = get_newsletter_asset(slug)
+    if not item:
+        return
+    item["download_count"] = int(item.get("download_count") or 0) + 1
+    _aux_upsert("newsletter_assets", "slug", slug, item)
+
+
+def delete_newsletter_asset(slug: str) -> bool:
+    return _aux_delete("newsletter_assets", "slug", slug)
+
+
+def log_announcement_campaign(
+    *,
+    batch_id: str,
+    mode: str,
+    category: str,
+    subject: str,
+    newsletter_slug: str = "",
+    total_count: int = 0,
+    sent_count: int = 0,
+    failed_count: int = 0,
+    sent_by: str = "",
+) -> Dict[str, Any]:
+    existing = None
+    for item in _aux_list("announcement_campaigns", order_desc=True, limit=100):
+        if item.get("batch_id") == batch_id:
+            existing = item
+            break
+    rec = {
+        "batch_id": batch_id,
+        "mode": mode,
+        "category": category,
+        "subject": subject,
+        "newsletter_slug": newsletter_slug,
+        "total_count": int((existing.get("total_count") or 0) if existing else 0) + int(total_count),
+        "sent_count": int((existing.get("sent_count") or 0) if existing else 0) + int(sent_count),
+        "failed_count": int((existing.get("failed_count") or 0) if existing else 0) + int(failed_count),
+        "sent_by": sent_by or (existing.get("sent_by") if existing else ""),
+        "created_at": (existing.get("created_at") if existing else "") or _now_iso(),
+    }
+    return _aux_upsert("announcement_campaigns", "batch_id", batch_id, rec)
+
+
+def list_announcement_campaigns(limit: int = 40) -> List[Dict[str, Any]]:
+    return _aux_list("announcement_campaigns", order_desc=True, limit=limit)

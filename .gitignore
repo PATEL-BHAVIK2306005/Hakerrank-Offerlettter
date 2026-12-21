@@ -6,6 +6,7 @@
 offers.db
 *.db
 supabase_seed_from_mongo.sql
+uploads/
 
 # Python / IDE / OS artifacts
 __pycache__/

@@ -60,6 +60,7 @@
       if (t === "team") allow = hasPerm("can_manage_users");
       if (t === "roles") allow = hasPerm("can_manage_roles");
       if (t === "analytics") allow = hasPerm("can_view_analytics") || hasPerm("can_view_audit") || hasPerm("can_view_payroll");
+      if (t === "announcements" || t === "newsletter") allow = hasPerm("can_send_announcements");
       tab.hidden = !allow;
     });
 
@@ -157,6 +158,12 @@
         { el: document.getElementById("analyticsEventsList"), variant: "cards", count: 3 },
         { el: document.getElementById("securityAuditList"), variant: "cards", count: 3 },
       ],
+      announcements: [
+        { el: document.getElementById("annSendLogList"), variant: "cards", count: 2 },
+      ],
+      newsletter: [
+        { el: document.getElementById("nlSendLogList"), variant: "cards", count: 2 },
+      ],
       security: [
         { el: document.getElementById("twoFaAccountBox"), variant: "cards", count: 1 },
         { el: document.getElementById("activeSessionsList"), variant: "cards", count: 2 },
@@ -170,6 +177,8 @@
       team: loadTeamTab,
       roles: loadRolesTab,
       analytics: loadAnalyticsTab,
+      announcements: () => window.OfferStudioAnnouncements?.loadTab("announcements"),
+      newsletter: () => window.OfferStudioAnnouncements?.loadTab("newsletter"),
       security: loadSecurityTab,
     };
 
