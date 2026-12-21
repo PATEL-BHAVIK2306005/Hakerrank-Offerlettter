@@ -424,6 +424,55 @@ def _is_valid_email(addr: str) -> bool:
     return bool(addr and EMAIL_RE.match(addr.strip()))
 
 
+def _clean_header_value(val: str) -> str:
+    return re.sub(r"[\r\n]+", " ", str(val or "")).strip()
+
+
+def _is_local_host_url(url: str) -> bool:
+    host = (urlparse(url or "").hostname or "").lower()
+    return host in ("", "127.0.0.1", "localhost", "0.0.0.0")
+
+
+def _effective_base_url() -> str:
+    explicit = os.getenv("PUBLIC_BASE_URL", "").strip().rstrip("/")
+    return explicit or request.host_url.rstrip("/")
+
+
+def _aligned_sender_identity(smtp_cfg: Dict[str, Any]) -> Tuple[str, str, str, str]:
+    """Align From/envelope domain with authenticated SMTP user for SPF/DKIM/DMARC inbox placement."""
+    username = (smtp_cfg.get("username") or "").strip()
+    configured_from = (smtp_cfg.get("from_email") or username).strip()
+    envelope_from = username if "@" in username else configured_from
+    from_addr = envelope_from
+    reply_to = configured_from if (configured_from and configured_from.lower() != from_addr.lower()) else from_addr
+    sender_domain = envelope_from.split("@", 1)[1] if "@" in envelope_from else "localhost"
+    return sender_domain, from_addr, reply_to, envelope_from
+
+
+def _apply_inbox_safe_headers(
+    msg: Any,
+    smtp_cfg: Dict[str, Any],
+    recipient_email: str,
+    recipient_name: str = "",
+    subject: str = "",
+    cc_list: Optional[List[str]] = None,
+) -> Tuple[str, str]:
+    """Apply clean RFC-5322 person-to-person headers with SPF/DMARC domain alignment."""
+    sender_domain, from_addr, reply_to, envelope_from = _aligned_sender_identity(smtp_cfg)
+    msg_id = make_msgid(domain=sender_domain)
+    if "MIME-Version" not in msg:
+        msg["MIME-Version"] = "1.0"
+    msg["Message-ID"] = msg_id
+    msg["Date"] = formatdate(localtime=True)
+    msg["Subject"] = _clean_header_value(subject)
+    msg["From"] = formataddr((_clean_header_value(smtp_cfg.get("from_name") or "HackerRank Campus Crew"), from_addr))
+    msg["To"] = formataddr((_clean_header_value(recipient_name), recipient_email)) if recipient_name.strip() else recipient_email
+    msg["Reply-To"] = reply_to
+    if cc_list:
+        msg["Cc"] = ", ".join(cc_list)
+    return msg_id, envelope_from
+
+
 def _build_offer_email(
     *,
     smtp_cfg: Dict[str, Any],
@@ -477,24 +526,15 @@ def _build_offer_email(
         if letter_text:
             plain_text = f"{plain_text}\n\n{'-' * 48}\n{letter_text}"
 
-    # Align envelope/From domain with authenticated SMTP user for university/student DMARC & SPF acceptance
-    sender_domain = smtp_cfg["username"].split("@", 1)[1] if "@" in smtp_cfg["username"] else "localhost"
-    from_addr = smtp_cfg["from_email"]
-    reply_to_addr = ""
-    if "@" in smtp_cfg["username"] and from_addr.lower() != smtp_cfg["username"].lower():
-        reply_to_addr = from_addr
-        from_addr = smtp_cfg["username"]
-
-    msg_id = make_msgid(domain=sender_domain)
     msg = MIMEMultipart("mixed")
-    msg["Message-ID"] = msg_id
-    msg["Date"] = formatdate(localtime=True)
-    msg["Subject"] = subject
-    msg["From"] = formataddr((smtp_cfg["from_name"], from_addr))
-    msg["To"] = candidate_email
-    msg["Reply-To"] = reply_to_addr or from_addr
-    if cc_list:
-        msg["Cc"] = ", ".join(cc_list)
+    msg_id, _ = _apply_inbox_safe_headers(
+        msg,
+        smtp_cfg,
+        candidate_email,
+        recipient_name=candidate_name,
+        subject=subject,
+        cc_list=cc_list,
+    )
 
     msg.attach(MIMEText(plain_text, "plain", "utf-8"))
 
@@ -780,13 +820,7 @@ def _send_system_email(
         msg.attach(MIMEText(body_html, "html", "utf-8"))
     else:
         msg = MIMEText(body_text, "plain", "utf-8")
-    msg["Subject"] = subject
-    msg["From"] = formataddr((cfg["from_name"], cfg["from_email"]))
-    msg["To"] = to_email
-    msg["Date"] = formatdate(localtime=True)
-    domain = (cfg["from_email"].split("@")[1] if "@" in cfg["from_email"] else "localhost")
-    msg["Message-ID"] = make_msgid(domain=domain)
-    envelope_from = cfg["username"] if "@" in cfg["username"] else cfg["from_email"]
+    _, envelope_from = _apply_inbox_safe_headers(msg, cfg, to_email, subject=subject)
     try:
         with _open_smtp_client(cfg) as client:
             client.sendmail(envelope_from, [to_email], msg.as_string())
@@ -2745,7 +2779,7 @@ def api_bulk_send_offers():
                 )
 
             if pos < len(prepared) - 1:
-                time.sleep(0.25)
+                time.sleep(0.55)
     finally:
         try:
             client.quit()
@@ -2777,8 +2811,8 @@ ANNOUNCEMENT_CATEGORIES: List[Dict[str, str]] = [
         "accent": "#068932",
         "tint": "#f0fdf4",
         "border": "#86efac",
-        "default_subject": "📢 Quick update from HackerRank Campus Crew",
-        "default_body": "Hope you're having a great week!\n\nWe wanted to share an important update with all of our Campus Ambassadors and Campus Crew members. Please take a quick look when you have a moment, and feel free to reply directly to this email if anything is unclear.",
+        "default_subject": "Quick update from HackerRank Campus Crew",
+        "default_body": "Hope you're having a great week!\n\nWe wanted to share an important update with our Campus Ambassadors and Campus Crew members. Please take a quick look when you have a moment, and feel free to reply directly to this email if anything is unclear.",
     },
     {
         "key": "event",
@@ -2789,8 +2823,8 @@ ANNOUNCEMENT_CATEGORIES: List[Dict[str, str]] = [
         "accent": "#0284c7",
         "tint": "#f0f9ff",
         "border": "#7dd3fc",
-        "default_subject": "🚀 You're invited: upcoming HackerRank campus session",
-        "default_body": "We're putting together an upcoming HackerRank campus workshop and would love to have you and your peers join us live.\n\nGo ahead and save your spot early — let us know if you need any help spreading the word on your campus!",
+        "default_subject": "Upcoming HackerRank campus session & workshop",
+        "default_body": "We're putting together an upcoming HackerRank campus workshop and would love to have you and your peers join us.\n\nGo ahead and save your spot early — let us know if you need any help coordinating on your campus.",
     },
     {
         "key": "deadline",
@@ -2801,8 +2835,8 @@ ANNOUNCEMENT_CATEGORIES: List[Dict[str, str]] = [
         "accent": "#d97706",
         "tint": "#fffbeb",
         "border": "#fcd34d",
-        "default_subject": "⏰ Friendly reminder: upcoming submission deadline",
-        "default_body": "Just a quick heads-up that the current submission window is closing soon.\n\nWhenever you get a chance today, please wrap up your pending step so everything stays on track. Reach out anytime if you're stuck on anything!",
+        "default_subject": "Friendly reminder on your upcoming submission",
+        "default_body": "Just a quick heads-up that the current submission window is closing soon.\n\nWhenever you get a chance today, please wrap up your pending step so everything stays on track. Reply anytime if you need help.",
     },
     {
         "key": "policy",
@@ -2813,8 +2847,8 @@ ANNOUNCEMENT_CATEGORIES: List[Dict[str, str]] = [
         "accent": "#4f46e5",
         "tint": "#eef2ff",
         "border": "#a5b4fc",
-        "default_subject": "📋 Quick note on updated Campus Crew guidelines",
-        "default_body": "We made a few updates to our HackerRank Campus Crew guidelines and wanted to keep you in the loop right away.\n\nPlease look over the notes below when you get a minute, and reply back if you have any questions at all.",
+        "default_subject": "Note on updated Campus Crew guidelines",
+        "default_body": "We made a few updates to our HackerRank Campus Crew guidelines and wanted to keep you in the loop right away.\n\nPlease review the notes when you get a minute, and reply back if you have any questions.",
     },
     {
         "key": "recognition",
@@ -2825,8 +2859,8 @@ ANNOUNCEMENT_CATEGORIES: List[Dict[str, str]] = [
         "accent": "#059669",
         "tint": "#ecfdf5",
         "border": "#6ee7b7",
-        "default_subject": "🏆 Huge congrats from the HackerRank Campus Crew team!",
-        "default_body": "We're thrilled to celebrate our standout Campus Ambassadors and newest Campus Crew achievers!\n\nThank you so much for the energy, leadership, and effort you've brought to your campus community — we're proud to have you with us.",
+        "default_subject": "Recognition & shortlist update from HackerRank Campus Crew",
+        "default_body": "We're delighted to recognize our standout Campus Ambassadors and newest Campus Crew contributors!\n\nThank you for the energy, leadership, and effort you've brought to your campus community.",
     },
 ]
 ANNOUNCEMENT_CATEGORY_MAP: Dict[str, Dict[str, str]] = {c["key"]: c for c in ANNOUNCEMENT_CATEGORIES}
@@ -3010,8 +3044,8 @@ def _build_newsletter_email(
         plain_lines.append("")
     if is_attached and newsletter_asset:
         plain_lines.append(f"I've attached {file_name} ({size_lbl}) right to this email so you can read it whenever you have a minute.")
-        if newsletter_url:
-            plain_lines.append(f"You can also grab a copy online here: {newsletter_url}")
+        if newsletter_url and not _is_local_host_url(newsletter_url):
+            plain_lines.append(f"You can also view it online here: {newsletter_url}")
         plain_lines.append("")
     elif newsletter_url:
         lbl = f" ({size_lbl})" if size_lbl else ""
@@ -3104,7 +3138,7 @@ def _build_category_announcement_email(
         plain_lines.extend([f"{lbl}: {action_url.strip()}", ""])
     plain_lines.extend([
         "Warmly,",
-        f"HackerRank Campus Crew Team {emoji}",
+        "HackerRank Campus Crew Team",
     ])
 
     main_msg_html = "".join(
@@ -3610,11 +3644,9 @@ def api_send_announcement_batch():
         return jsonify({"error": err}), 400
 
     batch_id = re.sub(r"[^a-zA-Z0-9_-]", "", data.get("batch_id") or "") or f"{'nl' if mode == 'newsletter' else 'ann'}-{int(time.time())}"
-    base_url = request.host_url.rstrip("/")
+    base_url = _effective_base_url()
     newsletter_url = f"{base_url}/newsletter/{asset['slug']}" if asset else ""
-    sender_domain = smtp_cfg["username"].split("@", 1)[1] if "@" in smtp_cfg["username"] else "localhost"
-    envelope_from = smtp_cfg["username"] if "@" in smtp_cfg["username"] else smtp_cfg["from_email"]
-    reply_to_addr = smtp_cfg["from_email"] if smtp_cfg["from_email"].lower() != envelope_from.lower() else ""
+    _, _, _, envelope_from = _aligned_sender_identity(smtp_cfg)
 
     try:
         client = _open_smtp_client(smtp_cfg)
@@ -3649,14 +3681,14 @@ def api_send_announcement_batch():
                 # Simple plain-text format only (no HTML part) for clean delivery across all mail servers
                 msg = MIMEText(plain_body, "plain", "utf-8")
 
-            msg["Message-ID"] = make_msgid(domain=sender_domain)
-            msg["Date"] = formatdate(localtime=True)
-            msg["Subject"] = subj
-            msg["From"] = formataddr((smtp_cfg["from_name"], envelope_from))
-            msg["To"] = rec["email"]
-            msg["Reply-To"] = reply_to_addr or envelope_from
-            if cc_list:
-                msg["Cc"] = ", ".join(cc_list)
+            _apply_inbox_safe_headers(
+                msg,
+                smtp_cfg,
+                rec["email"],
+                recipient_name=rec["name"],
+                subject=subj,
+                cc_list=cc_list,
+            )
 
             recipients_envelope = [rec["email"]] + cc_list
             try:
@@ -3694,7 +3726,7 @@ def api_send_announcement_batch():
                 results.append({"name": rec["name"], "email": rec["email"], "ok": False, "error": err_txt})
 
             if pos < len(cleaned) - 1:
-                time.sleep(0.15)
+                time.sleep(0.65)
     finally:
         try:
             client.quit()
