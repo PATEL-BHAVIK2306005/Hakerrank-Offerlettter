@@ -660,16 +660,18 @@ html, body {
   color: #a7f3d0;
 }
 
-.gov-panel input[type="text"],
-.gov-panel input[type="email"],
-.gov-panel input[type="password"],
-.gov-panel textarea,
-.gov-panel select {
+.gov-hub-modal input[type="text"],
+.gov-hub-modal input[type="email"],
+.gov-hub-modal input[type="url"],
+.gov-hub-modal input[type="password"],
+.gov-hub-modal input[type="number"],
+.gov-hub-modal textarea,
+.gov-hub-modal select {
   width: 100%;
   padding: 8px 11px;
   border-radius: 8px;
-  border: 1px solid rgba(148, 163, 184, 0.32);
-  background: rgba(4, 10, 7, 0.88);
+  border: 1px solid rgba(0, 234, 100, 0.25);
+  background: rgba(4, 10, 7, 0.9);
   color: #f1f5f9;
   font-size: 12.5px;
   font-family: inherit;
@@ -677,25 +679,32 @@ html, body {
   transition: border-color 0.15s ease, box-shadow 0.15s ease;
 }
 
-.gov-panel input::placeholder,
-.gov-panel textarea::placeholder {
+.gov-hub-modal select option {
+  background: #07140d;
+  color: #f8fafc;
+}
+
+.gov-hub-modal input::placeholder,
+.gov-hub-modal textarea::placeholder {
   color: #64748b;
 }
 
-.gov-panel input:focus,
-.gov-panel textarea:focus,
-.gov-panel select:focus {
+.gov-hub-modal input:focus,
+.gov-hub-modal textarea:focus,
+.gov-hub-modal select:focus {
   border-color: #00ea64;
   box-shadow: 0 0 0 2px rgba(0, 234, 100, 0.18);
 }
 
-.modal.gov-hub-modal .btn-secondary {
+.modal.gov-hub-modal .btn-secondary,
+.modal.gov-hub-modal .btn-ghost {
   background: rgba(255, 255, 255, 0.08);
   color: #e2e8f0;
   border: 1px solid rgba(148, 163, 184, 0.28);
 }
 
-.modal.gov-hub-modal .btn-secondary:hover {
+.modal.gov-hub-modal .btn-secondary:hover,
+.modal.gov-hub-modal .btn-ghost:hover {
   background: rgba(0, 234, 100, 0.16);
   border-color: rgba(0, 234, 100, 0.45);
   color: #ffffff;
@@ -2940,12 +2949,13 @@ html, body {
 
 .ann-cat-pill {
   border: 1px solid rgba(0, 234, 100, 0.28);
-  background: rgba(9, 20, 14, 0.78);
+  background: rgba(9, 20, 14, 0.85);
   color: #cbd5e1;
   border-radius: 999px;
-  padding: 6px 12px;
-  font-size: 12px;
+  padding: 5px 10px;
+  font-size: 11.5px;
   font-weight: 600;
+  white-space: nowrap;
   cursor: pointer;
   transition: all 0.15s ease;
 }
@@ -2972,10 +2982,11 @@ html, body {
 }
 
 .ann-mode-switch .data-tab-btn {
-  padding: 4px 10px;
+  padding: 5px 11px;
   font-size: 11.5px;
   border-radius: 6px;
   color: #cbd5e1;
+  white-space: nowrap;
 }
 
 .ann-mode-switch .data-tab-btn.active {

@@ -1162,8 +1162,8 @@
               </div>
             </div>
             <div class="field-grid">
-              <input type="text" id="annSubjectInput" placeholder="Announcement Subject ({{name}} supported)" />
-              <textarea id="annBodyInput" rows="5" placeholder="Write your announcement email message... ({{name}} merges recipient Name)"></textarea>
+              <input type="text" id="annSubjectInput" placeholder="Announcement Subject ({% raw %}{{name}}{% endraw %} supported)" />
+              <textarea id="annBodyInput" rows="5" placeholder="Write your announcement email message... ({% raw %}{{name}}{% endraw %} merges recipient Name)"></textarea>
               <div style="display:grid;grid-template-columns:1fr 1.4fr;gap:8px;">
                 <input type="text" id="annActionLabel" placeholder="Optional Button Label (e.g., Register Now)" />
                 <input type="url" id="annActionUrl" placeholder="Optional Action URL (https://...)" />
@@ -1287,8 +1287,8 @@
             </div>
 
             <div class="field-grid">
-              <input type="text" id="nlSubjectInput" placeholder="Newsletter Subject * ({{name}} supported)" value="HackerRank Campus Newsletter — Latest Edition" />
-              <textarea id="nlBodyInput" rows="3" placeholder="Newsletter message...">{{name}}, please find our latest official Newsletter edition available via the link below.</textarea>
+              <input type="text" id="nlSubjectInput" placeholder="Newsletter Subject * ({% raw %}{{name}}{% endraw %} supported)" value="HackerRank Campus Newsletter — Latest Edition" />
+              <textarea id="nlBodyInput" rows="3" placeholder="Newsletter message...">{% raw %}{{name}}{% endraw %}, please find our latest official Newsletter edition available via the link below.</textarea>
             </div>
 
             <div id="nlSimpleBox" class="field-grid" style="margin-top:10px;">

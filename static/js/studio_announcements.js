@@ -400,6 +400,25 @@
     }
   }
 
+  function renderRecentLogs(logElId, campaigns, filterMode) {
+    const el = document.getElementById(logElId);
+    if (!el) return;
+    const rows = (campaigns || []).filter((c) => c.mode === filterMode).slice(0, 8);
+    if (!rows.length) {
+      el.innerHTML = `<div class="empty-hint">No ${filterMode === "newsletter" ? "newsletter" : "announcement"} deliveries yet.</div>`;
+      return;
+    }
+    el.innerHTML = rows.map((c) => `
+      <div class="db-mini-item">
+        <div class="db-mini-item-top">
+          <span>${esc(c.subject || c.category || filterMode)}</span>
+          <span>${c.sent_count || 0}/${c.total_count || 0} sent</span>
+        </div>
+        <div class="db-mini-item-sub">${esc(c.category || filterMode)} · By ${esc(c.sent_by || "studio")} · ${esc(c.created_at || "")}</div>
+      </div>
+    `).join("");
+  }
+
   async function loadTab(tabKey) {
     try {
       const res = await fetch("/api/announcements/meta");
@@ -410,9 +429,11 @@
       if (tabKey === "announcements") {
         applyCategoryPreset(activeCategory, false);
         renderRecipientTable("annRecipientsBody", "annBulkStats", annRows);
+        renderRecentLogs("annSendLogList", data.campaigns || [], "announcement");
       } else if (tabKey === "newsletter") {
         populateNewsletterSelect();
         renderRecipientTable("nlRecipientsBody", "nlBulkStats", nlRows);
+        renderRecentLogs("nlSendLogList", data.campaigns || [], "newsletter");
       }
       const cap = document.getElementById("nlUploadCapBadge");
       if (cap && data.max_upload_mb) cap.textContent = `Max ${data.max_upload_mb} MB`;
@@ -513,6 +534,14 @@
     if (file) importRecipientFile(file, annRows, "annRecipientsBody", "annBulkStats");
     ev.target.value = "";
   });
+  let previewDebounce = null;
+  ["annSubjectInput", "annBodyInput", "annActionLabel", "annActionUrl", "annSimpleName"].forEach((id) => {
+    document.getElementById(id)?.addEventListener("input", () => {
+      clearTimeout(previewDebounce);
+      previewDebounce = setTimeout(refreshAnnouncementPreview, 250);
+    });
+  });
+
   document.getElementById("btnAnnPreview")?.addEventListener("click", refreshAnnouncementPreview);
   document.getElementById("btnAnnSend")?.addEventListener("click", () => {
     const recipients = annMode === "simple"
