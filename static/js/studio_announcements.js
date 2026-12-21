@@ -419,7 +419,33 @@
     } catch (_) {}
   }
 
-  // Event bindings
+  // Event bindings (Standalone Top-Level Modals outside Enter Portal)
+  document.getElementById("btnOpenAnnouncementsModal")?.addEventListener("click", () => {
+    S().openModal("announcementsModal");
+    if (S().withSectionSuspense) {
+      S().withSectionSuspense(
+        [{ el: document.getElementById("annSendLogList"), variant: "cards", count: 2 }],
+        () => loadTab("announcements"),
+        S().SUSPENSE_LOAD_MS || 2000
+      );
+    } else {
+      loadTab("announcements");
+    }
+  });
+
+  document.getElementById("btnOpenNewsletterModal")?.addEventListener("click", () => {
+    S().openModal("newsletterModal");
+    if (S().withSectionSuspense) {
+      S().withSectionSuspense(
+        [{ el: document.getElementById("nlSendLogList"), variant: "cards", count: 2 }],
+        () => loadTab("newsletter"),
+        S().SUSPENSE_LOAD_MS || 2000
+      );
+    } else {
+      loadTab("newsletter");
+    }
+  });
+
   document.querySelectorAll("[data-ann-cat]").forEach((b) => {
     b.addEventListener("click", () => applyCategoryPreset(b.dataset.annCat, true));
   });
