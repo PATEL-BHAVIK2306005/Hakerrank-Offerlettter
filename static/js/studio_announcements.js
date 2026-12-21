@@ -153,8 +153,8 @@
   }
 
   async function refreshAnnouncementPreview() {
-    const frame = document.getElementById("annPreviewFrame");
-    if (!frame) return;
+    const pre = document.getElementById("annPreviewText");
+    if (!pre) return;
     const res = await fetch("/api/announcements/preview", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -170,7 +170,11 @@
     });
     if (!res.ok) return;
     const data = await res.json();
-    frame.srcdoc = data.html_body || "";
+    const rawCc = (document.getElementById("annCcInput")?.value || "").trim();
+    const crewCc = document.getElementById("annCcCampusCrewCheck")?.checked ? "campuscrew@hackerrank.com" : "";
+    const ccCombined = [rawCc, crewCc].filter(Boolean).join(", ");
+    const headerMeta = `Format: Simple Plain Text (No HTML)\nSubject: ${data.subject || ""}` + (ccCombined ? `\nCC: ${ccCombined}` : "");
+    pre.textContent = `${headerMeta}\n${"-".repeat(54)}\n${data.plain_body || ""}`;
   }
 
   function populateNewsletterSelect(selectSlug = "") {
@@ -327,7 +331,7 @@
     }
   }
 
-  async function dispatchBatched({ mode, category, subject, body, actionLabel, actionUrl, newsletterSlug, attachFile, recipients, btn, wrapId, barId, txtId, logId }) {
+  async function dispatchBatched({ mode, category, subject, body, actionLabel, actionUrl, cc, ccCampusCrew, newsletterSlug, attachFile, recipients, btn, wrapId, barId, txtId, logId }) {
     if (!recipients.length) {
       S().showToast("Add at least one valid recipient (Name & Email ID).");
       return;
@@ -363,6 +367,8 @@
             body,
             action_label: actionLabel || "",
             action_url: actionUrl || "",
+            cc: cc || "",
+            cc_campus_crew: Boolean(ccCampusCrew),
             newsletter_slug: newsletterSlug || "",
             attach_file: Boolean(attachFile),
             recipients: slice,
@@ -535,12 +541,13 @@
     ev.target.value = "";
   });
   let previewDebounce = null;
-  ["annSubjectInput", "annBodyInput", "annActionLabel", "annActionUrl", "annSimpleName"].forEach((id) => {
+  ["annSubjectInput", "annBodyInput", "annActionLabel", "annActionUrl", "annSimpleName", "annCcInput"].forEach((id) => {
     document.getElementById(id)?.addEventListener("input", () => {
       clearTimeout(previewDebounce);
       previewDebounce = setTimeout(refreshAnnouncementPreview, 250);
     });
   });
+  document.getElementById("annCcCampusCrewCheck")?.addEventListener("change", refreshAnnouncementPreview);
 
   document.getElementById("btnAnnPreview")?.addEventListener("click", refreshAnnouncementPreview);
   document.getElementById("btnAnnSend")?.addEventListener("click", () => {
@@ -554,6 +561,8 @@
       body: document.getElementById("annBodyInput").value,
       actionLabel: document.getElementById("annActionLabel").value,
       actionUrl: document.getElementById("annActionUrl").value,
+      cc: document.getElementById("annCcInput")?.value || "",
+      ccCampusCrew: Boolean(document.getElementById("annCcCampusCrewCheck")?.checked),
       recipients,
       btn: document.getElementById("btnAnnSend"),
       wrapId: "annProgressWrap",
@@ -646,6 +655,8 @@
       body: document.getElementById("nlBodyInput").value,
       newsletterSlug: slug,
       attachFile: document.getElementById("nlAttachFileCheck")?.checked,
+      cc: document.getElementById("nlCcInput")?.value || "",
+      ccCampusCrew: Boolean(document.getElementById("nlCcCampusCrewCheck")?.checked),
       recipients,
       btn: document.getElementById("btnNlSend"),
       wrapId: "nlSendProgressWrap",

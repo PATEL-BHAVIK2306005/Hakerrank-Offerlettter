@@ -555,6 +555,10 @@
 
         <div class="email-options-row">
           <label class="checkbox-row">
+            <input type="checkbox" id="send_cc_campus_crew" />
+            <span>Send to Campus Crew HackerRank (<code>campuscrew@hackerrank.com</code>)</span>
+          </label>
+          <label class="checkbox-row">
             <input type="checkbox" id="send_include_confirmation_link" />
             <span>Include official confirmation link</span>
           </label>
@@ -698,6 +702,10 @@
                 <textarea id="bulk_email_body" rows="5"></textarea>
               </label>
               <div class="email-options-row">
+                <label class="checkbox-row">
+                  <input type="checkbox" id="bulk_cc_campus_crew" />
+                  <span>Send to Campus Crew HackerRank (<code>campuscrew@hackerrank.com</code>)</span>
+                </label>
                 <label class="checkbox-row">
                   <input type="checkbox" id="bulk_include_confirmation_link" />
                   <span>Include official confirmation link</span>
@@ -1165,9 +1173,14 @@
               <input type="text" id="annSubjectInput" placeholder="Announcement Subject ({% raw %}{{name}}{% endraw %} supported)" />
               <textarea id="annBodyInput" rows="5" placeholder="Write your announcement email message... ({% raw %}{{name}}{% endraw %} merges recipient Name)"></textarea>
               <div style="display:grid;grid-template-columns:1fr 1.4fr;gap:8px;">
-                <input type="text" id="annActionLabel" placeholder="Optional Button Label (e.g., Register Now)" />
+                <input type="text" id="annActionLabel" placeholder="Optional Link Label (e.g., Register Now)" />
                 <input type="url" id="annActionUrl" placeholder="Optional Action URL (https://...)" />
               </div>
+              <input type="text" id="annCcInput" placeholder="CC Emails (optional, comma-separated)" />
+              <label class="checkbox-inline" style="color:#cbd5e1;font-size:12px;">
+                <input type="checkbox" id="annCcCampusCrewCheck" />
+                Include CC to HackerRank Campus Crew (campuscrew@hackerrank.com)
+              </label>
             </div>
 
             <div id="annSimpleBox" class="field-grid" style="margin-top:10px;">
@@ -1224,10 +1237,10 @@
 
           <div class="db-subpanel">
             <div class="db-subpanel-head">
-              <strong>Live Official Preview &amp; Delivery Log</strong>
+              <strong>Simple Plain-Text Email Preview &amp; Delivery Log</strong>
               <span id="annCatBadgeReadout" class="notif-item-pill">GENERAL ANNOUNCEMENT</span>
             </div>
-            <iframe id="annPreviewFrame" class="ann-preview-frame" title="Announcement Email Preview"></iframe>
+            <pre id="annPreviewText" class="ann-plain-preview">Loading plain-text email preview...</pre>
             <div class="db-list-scroll" id="annSendLogList" style="max-height:130px;margin-top:8px;"></div>
           </div>
         </div>
@@ -1289,6 +1302,11 @@
             <div class="field-grid">
               <input type="text" id="nlSubjectInput" placeholder="Newsletter Subject * ({% raw %}{{name}}{% endraw %} supported)" value="HackerRank Campus Newsletter — Latest Edition" />
               <textarea id="nlBodyInput" rows="3" placeholder="Newsletter message...">{% raw %}{{name}}{% endraw %}, please find our latest official Newsletter edition available via the link below.</textarea>
+              <input type="text" id="nlCcInput" placeholder="CC Emails (optional, comma-separated)" />
+              <label class="checkbox-inline" style="color:#cbd5e1;font-size:12px;">
+                <input type="checkbox" id="nlCcCampusCrewCheck" />
+                Include CC to HackerRank Campus Crew (campuscrew@hackerrank.com)
+              </label>
             </div>
 
             <div id="nlSimpleBox" class="field-grid" style="margin-top:10px;">

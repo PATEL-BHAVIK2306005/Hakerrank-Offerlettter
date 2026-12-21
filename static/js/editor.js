@@ -1222,6 +1222,7 @@
           template_html: editor.innerHTML,
           merge_data: mergeData,
           cc: document.getElementById("send_cc_email").value.trim(),
+          cc_campus_crew: Boolean(document.getElementById("send_cc_campus_crew")?.checked),
           subject: document.getElementById("send_subject").value,
           email_body: emailBodyInput.value,
           include_letter_text: document.getElementById("send_include_letter_text").checked,
@@ -2417,10 +2418,12 @@
       .replace(/[^a-zA-Z0-9_-]+/g, "_")
       .replace(/^_+|_+$/g, "") || "Candidate";
 
-    const ccVal = bulkCcInput.value.trim();
+    const crewChecked = Boolean(document.getElementById("bulk_cc_campus_crew")?.checked);
+    const rawCc = bulkCcInput.value.trim();
+    const ccDisplay = [rawCc, crewChecked ? "campuscrew@hackerrank.com" : ""].filter(Boolean).join(", ");
     const linkBadge = bulkIncludeConfLinkInput.checked ? "Confirmation Link: Included" : "Confirmation Link: Off";
     bulkPreviewEmailMeta.innerHTML =
-      `<div><strong>To:</strong> ${escapeHtml(mergeData.candidate_email || "(missing)")}${ccVal ? ` &nbsp;|&nbsp; <strong>CC:</strong> ${escapeHtml(ccVal)}` : ""}</div>` +
+      `<div><strong>To:</strong> ${escapeHtml(mergeData.candidate_email || "(missing)")}${ccDisplay ? ` &nbsp;|&nbsp; <strong>CC:</strong> ${escapeHtml(ccDisplay)}` : ""}</div>` +
       `<div><strong>Subject:</strong> ${escapeHtml(subjectText)}</div>` +
       `<div><strong>Attachment:</strong> <code>Offer_Letter_${escapeHtml(safeName)}.pdf</code> · ${linkBadge}</div>`;
     bulkPreviewEmailText.textContent = emailBodyText;
@@ -2557,7 +2560,7 @@
     }
   });
 
-  [bulkSubjectInput, bulkEmailBodyInput, bulkCcInput, bulkIncludeLetterInput, bulkIncludeConfLinkInput].forEach((el) => {
+  [bulkSubjectInput, bulkEmailBodyInput, bulkCcInput, document.getElementById("bulk_cc_campus_crew"), bulkIncludeLetterInput, bulkIncludeConfLinkInput].forEach((el) => {
     el.addEventListener("input", () => {
       if (!bulkStepPreview.hidden) renderBulkPreviewDetails();
     });
@@ -2586,6 +2589,7 @@
             institution: r.institution.trim(),
           })),
           cc: bulkCcInput.value.trim(),
+          cc_campus_crew: Boolean(document.getElementById("bulk_cc_campus_crew")?.checked),
           subject: bulkSubjectInput.value,
           email_body: bulkEmailBodyInput.value,
           include_letter_text: bulkIncludeLetterInput.checked,

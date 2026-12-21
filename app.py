@@ -2390,6 +2390,20 @@ def api_dispatch_logs():
     return jsonify({"logs": list_dispatch_logs()})
 
 
+CAMPUS_CREW_CC_EMAIL = "campuscrew@hackerrank.com"
+
+
+def _merge_cc_emails(raw_cc: str = "", include_campus_crew: bool = False) -> Tuple[List[str], str]:
+    cc_list, err = _parse_cc_emails(raw_cc or "")
+    if err:
+        return [], err
+    if include_campus_crew:
+        seen = {e.lower() for e in cc_list}
+        if CAMPUS_CREW_CC_EMAIL.lower() not in seen:
+            cc_list.append(CAMPUS_CREW_CC_EMAIL)
+    return cc_list, ""
+
+
 @app.route("/api/send-offer", methods=["POST"])
 @_require_perm("can_send_single")
 def api_send_offer():
@@ -2417,7 +2431,11 @@ def api_send_offer():
     if not _is_valid_email(candidate_email):
         return jsonify({"error": "Please enter a valid End-User (Candidate) email address."}), 400
 
-    cc_list, cc_err = _parse_cc_emails(data.get("cc") or "")
+    cc_list, cc_err = _merge_cc_emails(data.get("cc") or "", bool(data.get("cc_campus_crew", False)))
+    if cc_err:
+        return jsonify({"error": cc_err}), 400
+
+    cc_list, cc_err = _merge_cc_emails(data.get("cc") or "", bool(data.get("cc_campus_crew", False)))
     if cc_err:
         return jsonify({"error": cc_err}), 400
 
@@ -2540,7 +2558,11 @@ def api_bulk_send_offers():
     if not isinstance(candidates, list) or not candidates:
         return jsonify({"error": "Please add at least one candidate row before bulk dispatching."}), 400
 
-    cc_list, cc_err = _parse_cc_emails(data.get("cc") or "")
+    cc_list, cc_err = _merge_cc_emails(data.get("cc") or "", bool(data.get("cc_campus_crew", False)))
+    if cc_err:
+        return jsonify({"error": cc_err}), 400
+
+    cc_list, cc_err = _merge_cc_emails(data.get("cc") or "", bool(data.get("cc_campus_crew", False)))
     if cc_err:
         return jsonify({"error": cc_err}), 400
 
@@ -3535,6 +3557,10 @@ def api_send_announcement_batch():
         seen.add(r_email)
         cleaned.append({"name": r_name, "email": r_email})
 
+    cc_list, cc_err = _merge_cc_emails(data.get("cc") or "", bool(data.get("cc_campus_crew", False)))
+    if cc_err:
+        return jsonify({"error": cc_err}), 400
+
     smtp_cfg, err = _resolve_smtp_settings(data.get("smtp") or {})
     if err:
         return jsonify({"error": err}), 400
@@ -3568,39 +3594,40 @@ def api_send_announcement_batch():
                 newsletter_url=newsletter_url,
                 is_attached=bool(attach_bytes),
             )
-            msg = MIMEMultipart("mixed" if attach_bytes else "alternative")
+            if attach_bytes and asset:
+                msg = MIMEMultipart("mixed")
+                msg.attach(MIMEText(plain_body, "plain", "utf-8"))
+                maintype, subtype = (asset.get("content_type") or "application/octet-stream").split("/", 1) if "/" in (asset.get("content_type") or "") else ("application", "octet-stream")
+                part = MIMEApplication(attach_bytes, _subtype=subtype)
+                part.add_header("Content-Disposition", "attachment", filename=asset.get("original_name") or "newsletter.pdf")
+                msg.attach(part)
+            else:
+                # Simple plain-text format only (no HTML part) for clean delivery across all mail servers
+                msg = MIMEText(plain_body, "plain", "utf-8")
+
             msg["Message-ID"] = make_msgid(domain=sender_domain)
             msg["Date"] = formatdate(localtime=True)
             msg["Subject"] = subj
             msg["From"] = formataddr((smtp_cfg["from_name"], envelope_from))
             msg["To"] = rec["email"]
             msg["Reply-To"] = reply_to_addr or envelope_from
-            if attach_bytes and asset:
-                alt = MIMEMultipart("alternative")
-                alt.attach(MIMEText(plain_body, "plain", "utf-8"))
-                alt.attach(MIMEText(html_body, "html", "utf-8"))
-                msg.attach(alt)
-                maintype, subtype = (asset.get("content_type") or "application/octet-stream").split("/", 1) if "/" in (asset.get("content_type") or "") else ("application", "octet-stream")
-                part = MIMEApplication(attach_bytes, _subtype=subtype)
-                part.add_header("Content-Disposition", "attachment", filename=asset.get("original_name") or "newsletter.pdf")
-                msg.attach(part)
-            else:
-                msg.attach(MIMEText(plain_body, "plain", "utf-8"))
-                msg.attach(MIMEText(html_body, "html", "utf-8"))
+            if cc_list:
+                msg["Cc"] = ", ".join(cc_list)
 
+            recipients_envelope = [rec["email"]] + cc_list
             try:
                 try:
-                    refused = client.sendmail(envelope_from, [rec["email"]], msg.as_string())
+                    refused = client.sendmail(envelope_from, recipients_envelope, msg.as_string())
                 except smtplib.SMTPServerDisconnected:
                     client = _open_smtp_client(smtp_cfg)
-                    refused = client.sendmail(envelope_from, [rec["email"]], msg.as_string())
+                    refused = client.sendmail(envelope_from, recipients_envelope, msg.as_string())
                 if refused and rec["email"] in refused:
                     raise RuntimeError(f"Mailbox rejected: {refused[rec['email']]}")
                 log_dispatch(
                     offer_id=None,
                     batch_id=batch_id,
                     recipient_email=rec["email"],
-                    cc_emails="",
+                    cc_emails=", ".join(cc_list),
                     subject=subj,
                     attachment_name=(asset.get("original_name") if asset else f"cat:{category_key}"),
                     delivery_status="sent",
@@ -3613,7 +3640,7 @@ def api_send_announcement_batch():
                     offer_id=None,
                     batch_id=batch_id,
                     recipient_email=rec["email"],
-                    cc_emails="",
+                    cc_emails=", ".join(cc_list),
                     subject=subj,
                     attachment_name=(asset.get("original_name") if asset else f"cat:{category_key}"),
                     delivery_status="failed",
