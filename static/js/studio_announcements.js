@@ -173,8 +173,8 @@
     const rawCc = (document.getElementById("annCcInput")?.value || "").trim();
     const crewCc = document.getElementById("annCcCampusCrewCheck")?.checked ? "campuscrew@hackerrank.com" : "";
     const ccCombined = [rawCc, crewCc].filter(Boolean).join(", ");
-    const headerMeta = `Format: Simple Plain Text (No HTML)\nSubject: ${data.subject || ""}` + (ccCombined ? `\nCC: ${ccCombined}` : "");
-    pre.textContent = `${headerMeta}\n${"-".repeat(54)}\n${data.plain_body || ""}`;
+    const headerMeta = `Subject: ${data.subject || ""}` + (ccCombined ? `\nCC: ${ccCombined}` : "");
+    pre.textContent = `${headerMeta}\n\n${data.plain_body || ""}`;
   }
 
   function populateNewsletterSelect(selectSlug = "") {

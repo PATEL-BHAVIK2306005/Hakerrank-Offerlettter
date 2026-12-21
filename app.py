@@ -2777,8 +2777,8 @@ ANNOUNCEMENT_CATEGORIES: List[Dict[str, str]] = [
         "accent": "#068932",
         "tint": "#f0fdf4",
         "border": "#86efac",
-        "default_subject": "📢 Important Announcement from HackerRank Campus Crew",
-        "default_body": "We have an important update to share with all Stored Campus Ambassadors and Campus Crew members.\n\nPlease read this announcement carefully and stay tuned with your campus coordinator.",
+        "default_subject": "📢 Quick update from HackerRank Campus Crew",
+        "default_body": "Hope you're having a great week!\n\nWe wanted to share an important update with all of our Campus Ambassadors and Campus Crew members. Please take a quick look when you have a moment, and feel free to reply directly to this email if anything is unclear.",
     },
     {
         "key": "event",
@@ -2789,8 +2789,8 @@ ANNOUNCEMENT_CATEGORIES: List[Dict[str, str]] = [
         "accent": "#0284c7",
         "tint": "#f0f9ff",
         "border": "#7dd3fc",
-        "default_subject": "🚀 You're Invited: Upcoming HackerRank Campus Event & Live Drive",
-        "default_body": "Exciting news! Our upcoming HackerRank Campus technical workshop and drive is now live.\n\nMark your calendar, complete your registration early, and represent your campus.",
+        "default_subject": "🚀 You're invited: upcoming HackerRank campus session",
+        "default_body": "We're putting together an upcoming HackerRank campus workshop and would love to have you and your peers join us live.\n\nGo ahead and save your spot early — let us know if you need any help spreading the word on your campus!",
     },
     {
         "key": "deadline",
@@ -2801,8 +2801,8 @@ ANNOUNCEMENT_CATEGORIES: List[Dict[str, str]] = [
         "accent": "#d97706",
         "tint": "#fffbeb",
         "border": "#fcd34d",
-        "default_subject": "⏰ Urgent Reminder: Submission Window Closing Soon",
-        "default_body": "This is a priority deadline reminder for your active HackerRank Campus Crew tasks.\n\nPlease complete your pending submission before the final cutoff closes.",
+        "default_subject": "⏰ Friendly reminder: upcoming submission deadline",
+        "default_body": "Just a quick heads-up that the current submission window is closing soon.\n\nWhenever you get a chance today, please wrap up your pending step so everything stays on track. Reach out anytime if you're stuck on anything!",
     },
     {
         "key": "policy",
@@ -2813,8 +2813,8 @@ ANNOUNCEMENT_CATEGORIES: List[Dict[str, str]] = [
         "accent": "#4f46e5",
         "tint": "#eef2ff",
         "border": "#a5b4fc",
-        "default_subject": "📋 Updated Program Guidelines & Campus Crew Policy",
-        "default_body": "Please take note of the updated HackerRank Campus Crew guidelines effective immediately.\n\nReview the updated rules below so your campus records remain verified and compliant.",
+        "default_subject": "📋 Quick note on updated Campus Crew guidelines",
+        "default_body": "We made a few updates to our HackerRank Campus Crew guidelines and wanted to keep you in the loop right away.\n\nPlease look over the notes below when you get a minute, and reply back if you have any questions at all.",
     },
     {
         "key": "recognition",
@@ -2825,8 +2825,8 @@ ANNOUNCEMENT_CATEGORIES: List[Dict[str, str]] = [
         "accent": "#059669",
         "tint": "#ecfdf5",
         "border": "#6ee7b7",
-        "default_subject": "🏆 Congratulations: Official Campus Crew Recognition & Shortlist",
-        "default_body": "Huge congratulations to our top-performing Campus Ambassadors and new Campus Crew achievers!\n\nThank you for your outstanding impact and leadership across your university.",
+        "default_subject": "🏆 Huge congrats from the HackerRank Campus Crew team!",
+        "default_body": "We're thrilled to celebrate our standout Campus Ambassadors and newest Campus Crew achievers!\n\nThank you so much for the energy, leadership, and effort you've brought to your campus community — we're proud to have you with us.",
     },
 ]
 ANNOUNCEMENT_CATEGORY_MAP: Dict[str, Dict[str, str]] = {c["key"]: c for c in ANNOUNCEMENT_CATEGORIES}
@@ -2994,34 +2994,36 @@ def _build_newsletter_email(
     safe_name = recipient_name.strip() or "Member"
     subject = subject_tpl.replace("{{name}}", safe_name).replace("{{Name}}", safe_name).strip() or "HackerRank Campus Newsletter"
     body_rendered = body_tpl.replace("{{name}}", safe_name).replace("{{Name}}", safe_name).strip()
-    paragraphs = [p.strip() for p in re.split(r"\n\s*\n|\n", body_rendered) if p.strip()] or [
-        "Please find our latest HackerRank Campus Newsletter edition attached / linked below."
+    paragraphs = [p.strip() for p in re.split(r"\n\s*\n", body_rendered) if p.strip()] or [
+        "We've put together the latest edition of our HackerRank Campus Crew Newsletter and wanted to share it directly with you."
     ]
     stamp = datetime.now(timezone.utc).strftime("%d %B %Y")
     file_name = (newsletter_asset or {}).get("original_name") or "Newsletter_Edition.pdf"
     size_lbl = _format_size_label((newsletter_asset or {}).get("size_bytes", 0)) if newsletter_asset else ""
-    delivery_note = (
-        f"Attached PDF: {file_name} ({size_lbl})"
-        if is_attached and newsletter_asset
-        else (f"Newsletter File: {file_name} ({size_lbl})" if newsletter_asset else "")
-    )
 
     plain_lines = [
-        "HackerRank Campus Crew — Official Newsletter",
-        f"Issue Date: {stamp}",
-        "=" * 54,
-        f"Hello {safe_name},",
+        f"Hi {safe_name},",
         "",
     ]
-    plain_lines.extend(paragraphs)
-    if delivery_note:
-        plain_lines.extend(["", delivery_note])
-    if newsletter_url:
-        plain_lines.extend(["", f"Download / Open Newsletter: {newsletter_url}"])
+    for p in paragraphs:
+        plain_lines.append(p)
+        plain_lines.append("")
+    if is_attached and newsletter_asset:
+        plain_lines.append(f"I've attached {file_name} ({size_lbl}) right to this email so you can read it whenever you have a minute.")
+        if newsletter_url:
+            plain_lines.append(f"You can also grab a copy online here: {newsletter_url}")
+        plain_lines.append("")
+    elif newsletter_url:
+        lbl = f" ({size_lbl})" if size_lbl else ""
+        plain_lines.append(f"Since {file_name}{lbl} is a larger edition, you can view or download it directly here:")
+        plain_lines.append(newsletter_url)
+        plain_lines.append("")
+
     plain_lines.extend([
+        "If you have any thoughts or campus stories to share for the next one, just hit reply — would love to hear from you.",
         "",
-        "Best regards,",
-        "HackerRank Campus Crew · Editorial & Community Team",
+        "Warmly,",
+        "HackerRank Campus Crew Team",
     ])
 
     body_paras_html = "".join(
@@ -3084,28 +3086,25 @@ def _build_category_announcement_email(
     border = cat.get("border", "#86efac")
     header_title = cat.get("header_title", "Campus Crew · Announcement")
 
-    safe_name = recipient_name.strip() or "Campus Member"
+    safe_name = recipient_name.strip() or "there"
     subject = subject_tpl.replace("{{name}}", safe_name).replace("{{Name}}", safe_name).strip() or cat["default_subject"]
     body_rendered = body_tpl.replace("{{name}}", safe_name).replace("{{Name}}", safe_name).strip() or cat["default_body"]
-    paragraphs = [p.strip() for p in re.split(r"\n\s*\n|\n", body_rendered) if p.strip()]
+    paragraphs = [p.strip() for p in re.split(r"\n\s*\n", body_rendered) if p.strip()]
     stamp = datetime.now(timezone.utc).strftime("%d %B %Y · %H:%M UTC")
 
-    rule = "+" + ("-" * 60) + "+"
     plain_lines = [
-        f"{emoji} HackerRank {header_title}",
         f"Hi {safe_name},",
         "",
-        rule,
-        f"  {emoji} {cat['badge']}",
-        *[f"  {p}" for p in paragraphs],
-        rule,
     ]
+    for p in paragraphs:
+        plain_lines.append(p)
+        plain_lines.append("")
     if action_url.strip():
-        plain_lines.extend(["", f"👉 {action_label.strip() or 'Open Link'}: {action_url.strip()}"])
+        lbl = action_label.strip() or "Here's the link"
+        plain_lines.extend([f"{lbl}: {action_url.strip()}", ""])
     plain_lines.extend([
-        "",
-        "Regards,",
-        f"{emoji} HackerRank Campus Crew Team",
+        "Warmly,",
+        f"HackerRank Campus Crew Team {emoji}",
     ])
 
     main_msg_html = "".join(
