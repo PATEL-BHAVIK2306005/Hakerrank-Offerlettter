@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import csv
 import hashlib
 import hmac
@@ -19,6 +20,7 @@ import xml.etree.ElementTree as ET
 import zipfile
 from datetime import datetime, timedelta, timezone
 from email.mime.application import MIMEApplication
+from email.mime.image import MIMEImage
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
 from email.utils import formataddr, formatdate, make_msgid
@@ -3015,6 +3017,160 @@ def _parse_name_email_rows(raw_text: str = "", filename: str = "", raw_bytes: by
     return {"rows": rows, "duplicates_skipped": duplicates_skipped, "invalid_rows": invalid_rows}
 
 
+def _markdown_inline_html(escaped_line: str) -> str:
+    """Convert inline Markdown (**bold**, *italic*, `code`, [label](url), bare URLs) on already-escaped text."""
+    # Markdown links [label](https://...)
+    def _md_link(m: re.Match) -> str:
+        lbl = m.group(1)
+        url = html.unescape(m.group(2)).strip()
+        if not re.match(r"^https?://", url, re.IGNORECASE):
+            return lbl
+        safe_u = html.escape(url, quote=True)
+        return f'<a href="{safe_u}" style="color:#068932;text-decoration:underline;">{lbl}</a>'
+
+    out = re.sub(r"\[([^\]]+)\]\((https?://[^\s)]+)\)", _md_link, escaped_line)
+    # Bare URLs not already inside href="..." or >...</a>
+    out = re.sub(
+        r'(?<![">=/])(https?://[^\s<]+)',
+        lambda m: f'<a href="{html.escape(html.unescape(m.group(1)), quote=True)}" style="color:#068932;text-decoration:underline;">{m.group(1)}</a>',
+        out,
+    )
+    out = re.sub(r"`([^`]+)`", r'<code style="background:#f1f5f9;padding:1px 4px;border-radius:3px;">\1</code>', out)
+    out = re.sub(r"\*\*(.+?)\*\*", r"<strong>\1</strong>", out)
+    out = re.sub(r"__(.+?)__", r"<strong>\1</strong>", out)
+    out = re.sub(r"(?<!\*)\*(?!\s)(.+?)(?<!\s)\*(?!\*)", r"<em>\1</em>", out)
+    out = re.sub(r"(?<!\w)_(?!\s)(.+?)(?<!\s)_(?!\w)", r"<em>\1</em>", out)
+    return out
+
+
+def _render_human_markdown_html(raw_text: str) -> str:
+    """Render Markdown cleanly into simple, natural Gmail-style paragraphs and bullet lists."""
+    blocks = re.split(r"\n\s*\n", (raw_text or "").strip())
+    html_parts: List[str] = []
+    for block in blocks:
+        lines = [ln.rstrip() for ln in block.splitlines() if ln.strip()]
+        if not lines:
+            continue
+        is_list = all(re.match(r"^\s*[-*•]\s+", ln) for ln in lines)
+        if is_list:
+            items = "".join(
+                f'<li style="margin:0 0 4px;">{_markdown_inline_html(html.escape(re.sub(r"^\s*[-*•]\s+", "", ln)))}</li>'
+                for ln in lines
+            )
+            html_parts.append(f'<ul style="margin:0 0 12px 18px;padding:0;color:#1f2937;">{items}</ul>')
+        else:
+            joined = "<br>".join(_markdown_inline_html(html.escape(ln)) for ln in lines)
+            html_parts.append(f'<p style="margin:0 0 12px;color:#1f2937;font-size:14px;line-height:1.6;">{joined}</p>')
+    return "".join(html_parts)
+
+
+def _markdown_to_plain(raw_text: str) -> str:
+    """Convert Markdown links to clean plain-text format while preserving emphasis markers naturally."""
+    return re.sub(r"\[([^\]]+)\]\((https?://[^\s)]+)\)", r"\1 (\2)", raw_text or "")
+
+
+def _has_markdown_markup(text: str) -> bool:
+    return bool(re.search(r"(\*\*[^*]+\*\*|__[^_]+__|(?<!\*)\*[^*\n]+\*(?!\*)|\[[^\]]+\]\(https?://|`[^`]+`|^\s*[-*•]\s+)", text or "", re.MULTILINE))
+
+
+def _extract_primary_link(*texts: str, explicit_url: str = "") -> str:
+    cand = (explicit_url or "").strip()
+    if cand and re.match(r"^https?://", cand, re.IGNORECASE):
+        return cand
+    for txt in texts:
+        m_md = re.search(r"\[[^\]]+\]\((https?://[^\s)]+)\)", txt or "")
+        if m_md and not _is_local_host_url(m_md.group(1)):
+            return m_md.group(1)
+        m_raw = re.search(r"(https?://[^\s<>)\]]+)", txt or "")
+        if m_raw and not _is_local_host_url(m_raw.group(1)):
+            return m_raw.group(1)
+    return ""
+
+
+def _generate_qr_png_bytes(url: str) -> Optional[bytes]:
+    """Generate compact QR PNG locally; returns None cleanly if URL empty or QR generation fails."""
+    if not url or not re.match(r"^https?://", url.strip(), re.IGNORECASE):
+        return None
+    try:
+        import qrcode  # pure-Python QR matrix generator using Pillow
+        qr = qrcode.QRCode(
+            version=None,
+            error_correction=qrcode.constants.ERROR_CORRECT_M,
+            box_size=4,
+            border=2,
+        )
+        qr.add_data(url.strip())
+        qr.make(fit=True)
+        img = qr.make_image(fill_color="#111827", back_color="#ffffff")
+        buf = io.BytesIO()
+        img.save(buf, format="PNG")
+        return buf.getvalue()
+    except Exception:
+        return None
+
+
+def _build_humanoid_html_doc(
+    *,
+    greeting_line: str,
+    body_markdown_text: str,
+    extra_lines: Optional[List[str]] = None,
+    link_url: str = "",
+    link_label: str = "",
+    qr_src: str = "",
+) -> str:
+    """Build pure humanoid Gmail-like HTML supporting Markdown Bold/Italic and a bottom-right corner QR."""
+    body_html = _render_human_markdown_html(body_markdown_text)
+    extra_html = "".join(
+        f'<p style="margin:0 0 12px;color:#1f2937;font-size:14px;line-height:1.6;">{_markdown_inline_html(html.escape(ln))}</p>'
+        for ln in (extra_lines or []) if ln
+    )
+    fallback_block = ""
+    if link_url:
+        safe_u = html.escape(link_url, quote=True)
+        lbl = html.escape(link_label.strip() or "Open Link")
+        fallback_block = (
+            f'<div style="margin-top:8px;font-size:12.5px;color:#4b5563;">'
+            f'{lbl}: <a href="{safe_u}" style="color:#068932;text-decoration:underline;word-break:break-all;">{html.escape(link_url)}</a>'
+            f'</div>'
+        )
+
+    qr_cell = ""
+    if link_url and qr_src:
+        safe_u = html.escape(link_url, quote=True)
+        qr_cell = (
+            f'<td align="right" valign="bottom" style="padding-left:16px;width:104px;">'
+            f'<a href="{safe_u}" style="text-decoration:none;">'
+            f'<img src="{qr_src}" width="88" height="88" alt="Scan QR ({safe_u})" '
+            f'style="display:block;border:1px solid #d1d5db;border-radius:6px;padding:3px;background:#ffffff;" />'
+            f'</a>'
+            f'<div style="font-size:10px;color:#6b7280;text-align:center;margin-top:3px;">Scan or use link</div>'
+            f'</td>'
+        )
+
+    footer_table = f"""
+<table width="100%" cellpadding="0" cellspacing="0" border="0" style="margin-top:16px;border-collapse:collapse;">
+  <tr>
+    <td align="left" valign="bottom" style="font-size:14px;color:#1f2937;line-height:1.5;">
+      Warmly,<br>HackerRank Campus Crew Team
+      {fallback_block}
+    </td>
+    {qr_cell}
+  </tr>
+</table>"""
+
+    return f"""<!DOCTYPE html>
+<html>
+<body style="margin:0;padding:18px;background:#ffffff;font-family:Arial,Helvetica,sans-serif;color:#1f2937;">
+  <div style="max-width:600px;">
+    <p style="margin:0 0 12px;font-size:14px;color:#1f2937;">{html.escape(greeting_line)}</p>
+    {body_html}
+    {extra_html}
+    {footer_table}
+  </div>
+</body>
+</html>"""
+
+
 def _build_newsletter_email(
     *,
     recipient_name: str,
@@ -3023,36 +3179,36 @@ def _build_newsletter_email(
     newsletter_asset: Optional[Dict[str, Any]] = None,
     newsletter_url: str = "",
     is_attached: bool = False,
-) -> Tuple[str, str, str]:
-    """Render dedicated HackerRank Campus Crew Official Newsletter email (distinct header & footer)."""
-    safe_name = recipient_name.strip() or "Member"
+) -> Dict[str, Any]:
+    """Render pure humanoid Newsletter email with Markdown Bold/Italic support & corner QR."""
+    safe_name = recipient_name.strip() or "there"
     subject = subject_tpl.replace("{{name}}", safe_name).replace("{{Name}}", safe_name).strip() or "HackerRank Campus Newsletter"
-    body_rendered = body_tpl.replace("{{name}}", safe_name).replace("{{Name}}", safe_name).strip()
-    paragraphs = [p.strip() for p in re.split(r"\n\s*\n", body_rendered) if p.strip()] or [
+    body_rendered = body_tpl.replace("{{name}}", safe_name).replace("{{Name}}", safe_name).strip() or (
         "We've put together the latest edition of our HackerRank Campus Crew Newsletter and wanted to share it directly with you."
-    ]
-    stamp = datetime.now(timezone.utc).strftime("%d %B %Y")
+    )
     file_name = (newsletter_asset or {}).get("original_name") or "Newsletter_Edition.pdf"
     size_lbl = _format_size_label((newsletter_asset or {}).get("size_bytes", 0)) if newsletter_asset else ""
 
-    plain_lines = [
-        f"Hi {safe_name},",
-        "",
-    ]
-    for p in paragraphs:
-        plain_lines.append(p)
-        plain_lines.append("")
+    extra_plain: List[str] = []
     if is_attached and newsletter_asset:
-        plain_lines.append(f"I've attached {file_name} ({size_lbl}) right to this email so you can read it whenever you have a minute.")
+        extra_plain.append(f"I've attached {file_name} ({size_lbl}) right to this email so you can read it whenever you have a minute.")
         if newsletter_url and not _is_local_host_url(newsletter_url):
-            plain_lines.append(f"You can also view it online here: {newsletter_url}")
-        plain_lines.append("")
+            extra_plain.append(f"You can also view it online here: {newsletter_url}")
     elif newsletter_url:
         lbl = f" ({size_lbl})" if size_lbl else ""
-        plain_lines.append(f"Since {file_name}{lbl} is a larger edition, you can view or download it directly here:")
-        plain_lines.append(newsletter_url)
-        plain_lines.append("")
+        extra_plain.append(f"Since {file_name}{lbl} is a larger edition, you can view or download it directly here: {newsletter_url}")
 
+    usable_link = _extract_primary_link(
+        body_rendered,
+        explicit_url=(newsletter_url if (newsletter_url and (not is_attached or not _is_local_host_url(newsletter_url))) else ""),
+    )
+    qr_png = _generate_qr_png_bytes(usable_link) if usable_link else None
+
+    plain_lines = [f"Hi {safe_name},", "", _markdown_to_plain(body_rendered), ""]
+    for ex in extra_plain:
+        plain_lines.extend([ex, ""])
+    if usable_link and usable_link not in "\n".join(plain_lines):
+        plain_lines.extend([f"Direct Link: {usable_link}", ""])
     plain_lines.extend([
         "If you have any thoughts or campus stories to share for the next one, just hit reply — would love to hear from you.",
         "",
@@ -3060,47 +3216,35 @@ def _build_newsletter_email(
         "HackerRank Campus Crew Team",
     ])
 
-    body_paras_html = "".join(
-        f'<p style="margin:0 0 12px;color:#1e293b;font-size:14.5px;line-height:1.65;">{html.escape(p)}</p>'
-        for p in paragraphs
+    extra_html_lines = extra_plain + [
+        "If you have any thoughts or campus stories to share for the next one, just hit reply — would love to hear from you."
+    ]
+    use_html = bool(_has_markdown_markup(body_rendered) or usable_link)
+    qr_b64 = f"data:image/png;base64,{base64.b64encode(qr_png).decode('ascii')}" if qr_png else ""
+    email_html = _build_humanoid_html_doc(
+        greeting_line=f"Hi {safe_name},",
+        body_markdown_text=body_rendered,
+        extra_lines=extra_html_lines,
+        link_url=usable_link,
+        link_label="Direct link (if QR doesn't open)",
+        qr_src=("cid:link_qr@hackerrank.studio" if qr_png else ""),
+    ) if use_html else ""
+    preview_html = _build_humanoid_html_doc(
+        greeting_line=f"Hi {safe_name},",
+        body_markdown_text=body_rendered,
+        extra_lines=extra_html_lines,
+        link_url=usable_link,
+        link_label="Direct link (if QR doesn't open)",
+        qr_src=qr_b64,
     )
-    edition_card = ""
-    if newsletter_asset or newsletter_url:
-        safe_url = html.escape(newsletter_url or "#")
-        badge_txt = "PDF ATTACHED IN EMAIL + ONLINE COPY" if is_attached else "OFFICIAL NEWSLETTER EDITION"
-        btn_html = (
-            f'<a href="{safe_url}" style="display:inline-block;margin-top:10px;padding:10px 18px;background:#068932;color:#ffffff;text-decoration:none;border-radius:8px;font-weight:700;font-size:13.5px;">Download / Read Newsletter PDF</a>'
-            if newsletter_url else ""
-        )
-        edition_card = f"""
-        <div style="margin:18px 0;padding:16px 18px;background:#f0fdf4;border:1px solid #86efac;border-left:4px solid #068932;border-radius:10px;">
-          <div style="font-size:11px;font-weight:800;letter-spacing:0.08em;color:#065f46;margin-bottom:4px;">📰 {html.escape(badge_txt)}</div>
-          <div style="font-size:15px;font-weight:700;color:#0f172a;">{html.escape(file_name)}{f' · {html.escape(size_lbl)}' if size_lbl else ''}</div>
-          {btn_html}
-        </div>"""
-
-    html_body = f"""<!DOCTYPE html>
-<html>
-<body style="margin:0;padding:24px;background:#f1f5f9;font-family:'Segoe UI',Arial,sans-serif;">
-  <div style="max-width:620px;margin:0 auto;background:#ffffff;border:1px solid #cbd5e1;border-radius:12px;overflow:hidden;">
-    <div style="background:linear-gradient(135deg,#07130d 0%,#0b2618 100%);padding:18px 24px;border-bottom:3px solid #00ea64;">
-      <span style="color:#ffffff;font-size:19px;font-weight:800;letter-spacing:-0.02em;">HackerRank</span>
-      <span style="display:inline-block;width:10px;height:14px;background:#00ea64;margin-left:5px;vertical-align:middle;border-radius:2px;"></span>
-      <span style="color:#86efac;font-size:12.5px;font-weight:700;margin-left:10px;">Campus Crew · Official Newsletter</span>
-    </div>
-    <div style="padding:24px;">
-      <div style="font-size:11.5px;color:#64748b;margin-bottom:8px;">📰 Issue Date: {html.escape(stamp)}</div>
-      <h2 style="margin:0 0 14px;color:#0f172a;font-size:20px;line-height:1.3;">{html.escape(subject)}</h2>
-      <p style="margin:0 0 12px;color:#0f172a;font-size:14.5px;">Hello <strong>{html.escape(safe_name)}</strong>,</p>
-      {body_paras_html}
-      {edition_card}
-      <hr style="border:0;border-top:1px solid #e2e8f0;margin:18px 0;">
-      <p style="margin:0;font-size:13px;color:#0f172a;">Warm regards,<br><strong>HackerRank Campus Crew</strong><br><span style="color:#475569;">Editorial &amp; Community Team</span></p>
-    </div>
-  </div>
-</body>
-</html>"""
-    return subject, "\n".join(plain_lines), html_body
+    return {
+        "subject": subject,
+        "plain_body": "\n".join(plain_lines),
+        "email_html": email_html,
+        "preview_html": preview_html,
+        "qr_png": qr_png,
+        "link_url": usable_link,
+    }
 
 
 def _build_category_announcement_email(
@@ -3111,71 +3255,47 @@ def _build_category_announcement_email(
     body_tpl: str,
     action_label: str = "",
     action_url: str = "",
-) -> Tuple[str, str, str]:
-    """Render category-themed Simple Announcement email with emoji & bordered Main Message box."""
+) -> Dict[str, Any]:
+    """Render pure humanoid category Announcement supporting Markdown Bold/Italic & corner QR."""
     cat = ANNOUNCEMENT_CATEGORY_MAP.get(category_key) or ANNOUNCEMENT_CATEGORIES[0]
-    emoji = cat.get("emoji", "📢")
-    accent = cat.get("accent", "#068932")
-    tint = cat.get("tint", "#f0fdf4")
-    border = cat.get("border", "#86efac")
-    header_title = cat.get("header_title", "Campus Crew · Announcement")
-
     safe_name = recipient_name.strip() or "there"
     subject = subject_tpl.replace("{{name}}", safe_name).replace("{{Name}}", safe_name).strip() or cat["default_subject"]
     body_rendered = body_tpl.replace("{{name}}", safe_name).replace("{{Name}}", safe_name).strip() or cat["default_body"]
-    paragraphs = [p.strip() for p in re.split(r"\n\s*\n", body_rendered) if p.strip()]
-    stamp = datetime.now(timezone.utc).strftime("%d %B %Y · %H:%M UTC")
 
-    plain_lines = [
-        f"Hi {safe_name},",
-        "",
-    ]
-    for p in paragraphs:
-        plain_lines.append(p)
-        plain_lines.append("")
-    if action_url.strip():
+    usable_link = _extract_primary_link(body_rendered, explicit_url=action_url.strip())
+    qr_png = _generate_qr_png_bytes(usable_link) if usable_link else None
+
+    plain_lines = [f"Hi {safe_name},", "", _markdown_to_plain(body_rendered), ""]
+    if usable_link:
         lbl = action_label.strip() or "Here's the link"
-        plain_lines.extend([f"{lbl}: {action_url.strip()}", ""])
-    plain_lines.extend([
-        "Warmly,",
-        "HackerRank Campus Crew Team",
-    ])
+        plain_lines.extend([f"{lbl}: {usable_link}", ""])
+    plain_lines.extend(["Warmly,", "HackerRank Campus Crew Team"])
 
-    main_msg_html = "".join(
-        f'<p style="margin:0 0 10px;color:#0f172a;font-size:14.5px;line-height:1.65;">{html.escape(p)}</p>'
-        for p in paragraphs
+    use_html = bool(_has_markdown_markup(body_rendered) or usable_link)
+    qr_b64 = f"data:image/png;base64,{base64.b64encode(qr_png).decode('ascii')}" if qr_png else ""
+    link_lbl = action_label.strip() or "Direct link (if QR doesn't open)"
+    email_html = _build_humanoid_html_doc(
+        greeting_line=f"Hi {safe_name},",
+        body_markdown_text=body_rendered,
+        link_url=usable_link,
+        link_label=link_lbl,
+        qr_src=("cid:link_qr@hackerrank.studio" if qr_png else ""),
+    ) if use_html else ""
+    preview_html = _build_humanoid_html_doc(
+        greeting_line=f"Hi {safe_name},",
+        body_markdown_text=body_rendered,
+        link_url=usable_link,
+        link_label=link_lbl,
+        qr_src=qr_b64,
     )
-    cta_html = ""
-    if action_url.strip():
-        safe_url = html.escape(action_url.strip())
-        cta_html = f"""
-        <p style="margin:16px 0 6px;">
-          <a href="{safe_url}" style="display:inline-block;padding:10px 18px;background:{accent};color:#ffffff;text-decoration:none;border-radius:8px;font-weight:700;font-size:13.5px;">{emoji} {html.escape(action_label.strip() or 'View Details')}</a>
-        </p>"""
-
-    html_body = f"""<!DOCTYPE html>
-<html>
-<body style="margin:0;padding:24px;background:#f8fafc;font-family:'Segoe UI',Arial,sans-serif;">
-  <div style="max-width:600px;margin:0 auto;background:#ffffff;border:1px solid #cbd5e1;border-radius:12px;overflow:hidden;">
-    <div style="background:#0f172a;padding:15px 22px;border-bottom:3px solid {accent};">
-      <span style="color:#ffffff;font-size:18px;font-weight:800;">HackerRank</span>
-      <span style="display:inline-block;width:9px;height:13px;background:{accent};margin-left:5px;vertical-align:middle;border-radius:2px;"></span>
-      <span style="color:#e2e8f0;font-size:12.5px;font-weight:700;margin-left:10px;">{emoji} {html.escape(header_title)}</span>
-    </div>
-    <div style="padding:22px;">
-      <div style="font-size:11.5px;color:#64748b;margin-bottom:8px;">{html.escape(stamp)} · {html.escape(cat['label'])}</div>
-      <p style="margin:0 0 14px;color:#0f172a;font-size:14.5px;">Hi <strong>{html.escape(safe_name)}</strong>,</p>
-      <div style="border:2px solid {border};border-left:5px solid {accent};background:{tint};border-radius:10px;padding:16px 18px;margin:10px 0 14px;">
-        <div style="font-size:12px;font-weight:800;letter-spacing:0.06em;color:{accent};margin-bottom:8px;">{emoji} {html.escape(cat['badge'])} — MAIN MESSAGE</div>
-        {main_msg_html}
-      </div>
-      {cta_html}
-      <p style="margin:16px 0 0;font-size:13px;color:#334155;">Warm regards,<br><strong>{emoji} HackerRank Campus Crew Team</strong></p>
-    </div>
-  </div>
-</body>
-</html>"""
-    return subject, "\n".join(plain_lines), html_body
+    return {
+        "subject": subject,
+        "plain_body": "\n".join(plain_lines),
+        "email_html": email_html,
+        "preview_html": preview_html,
+        "qr_png": qr_png,
+        "link_url": usable_link,
+    }
 
 
 def _build_campaign_email_content(
@@ -3191,7 +3311,35 @@ def _build_campaign_email_content(
     newsletter_url: str = "",
     is_attached: bool = False,
 ) -> Tuple[str, str, str]:
-    """Dispatch to either dedicated Official Newsletter template or Category Announcement template."""
+    """Backwards-compatible wrapper returning (subject, plain_body, preview_html)."""
+    bundle = _build_campaign_email_bundle(
+        mode=mode,
+        category_key=category_key,
+        recipient_name=recipient_name,
+        subject_tpl=subject_tpl,
+        body_tpl=body_tpl,
+        action_label=action_label,
+        action_url=action_url,
+        newsletter_asset=newsletter_asset,
+        newsletter_url=newsletter_url,
+        is_attached=is_attached,
+    )
+    return bundle["subject"], bundle["plain_body"], bundle["preview_html"]
+
+
+def _build_campaign_email_bundle(
+    *,
+    mode: str,
+    category_key: str,
+    recipient_name: str,
+    subject_tpl: str,
+    body_tpl: str,
+    action_label: str = "",
+    action_url: str = "",
+    newsletter_asset: Optional[Dict[str, Any]] = None,
+    newsletter_url: str = "",
+    is_attached: bool = False,
+) -> Dict[str, Any]:
     if mode == "newsletter":
         return _build_newsletter_email(
             recipient_name=recipient_name,
@@ -3552,9 +3700,10 @@ def api_preview_announcement_email():
     body_tpl = (data.get("body") or "").strip()
     newsletter_slug = (data.get("newsletter_slug") or "").strip()
     asset = get_newsletter_asset(newsletter_slug) if (mode == "newsletter" and newsletter_slug) else None
-    newsletter_url = f"{request.host_url.rstrip('/')}/newsletter/{asset['slug']}" if asset else ""
+    newsletter_url = f"{_effective_base_url()}/newsletter/{asset['slug']}" if asset else ""
+    attach_preview = bool(asset and int(asset.get("size_bytes") or 0) <= NEWSLETTER_DIRECT_ATTACH_MAX and data.get("attach_file", True))
 
-    subject, plain_body, html_body = _build_campaign_email_content(
+    bundle = _build_campaign_email_bundle(
         mode=mode,
         category_key=category_key,
         recipient_name=recipient_name,
@@ -3564,8 +3713,15 @@ def api_preview_announcement_email():
         action_url=(data.get("action_url") or "").strip(),
         newsletter_asset=asset,
         newsletter_url=newsletter_url,
+        is_attached=attach_preview,
     )
-    return jsonify({"subject": subject, "plain_body": plain_body, "html_body": html_body})
+    return jsonify({
+        "subject": bundle["subject"],
+        "plain_body": bundle["plain_body"],
+        "html_body": bundle["preview_html"],
+        "has_qr": bool(bundle["qr_png"]),
+        "link_url": bundle["link_url"],
+    })
 
 
 @app.route("/api/announcements/send-batch", methods=["POST"])
@@ -3658,7 +3814,7 @@ def api_send_announcement_batch():
     failed_count = 0
     try:
         for pos, rec in enumerate(cleaned):
-            subj, plain_body, html_body = _build_campaign_email_content(
+            bundle = _build_campaign_email_bundle(
                 mode=mode,
                 category_key=category_key,
                 recipient_name=rec["name"],
@@ -3670,16 +3826,37 @@ def api_send_announcement_batch():
                 newsletter_url=newsletter_url,
                 is_attached=bool(attach_bytes),
             )
+            subj = bundle["subject"]
+            plain_body = bundle["plain_body"]
+            email_html = bundle["email_html"]
+            qr_png = bundle["qr_png"]
+
+            if email_html:
+                alt = MIMEMultipart("alternative")
+                alt.attach(MIMEText(plain_body, "plain", "utf-8"))
+                alt.attach(MIMEText(email_html, "html", "utf-8"))
+                if qr_png:
+                    rel = MIMEMultipart("related")
+                    rel.attach(alt)
+                    qr_img = MIMEImage(qr_png, _subtype="png")
+                    qr_img.add_header("Content-ID", "<link_qr@hackerrank.studio>")
+                    qr_img.add_header("Content-Disposition", "inline", filename="link-qr.png")
+                    rel.attach(qr_img)
+                    core_part: Any = rel
+                else:
+                    core_part = alt
+            else:
+                core_part = MIMEText(plain_body, "plain", "utf-8")
+
             if attach_bytes and asset:
                 msg = MIMEMultipart("mixed")
-                msg.attach(MIMEText(plain_body, "plain", "utf-8"))
+                msg.attach(core_part)
                 maintype, subtype = (asset.get("content_type") or "application/octet-stream").split("/", 1) if "/" in (asset.get("content_type") or "") else ("application", "octet-stream")
                 part = MIMEApplication(attach_bytes, _subtype=subtype)
                 part.add_header("Content-Disposition", "attachment", filename=asset.get("original_name") or "newsletter.pdf")
                 msg.attach(part)
             else:
-                # Simple plain-text format only (no HTML part) for clean delivery across all mail servers
-                msg = MIMEText(plain_body, "plain", "utf-8")
+                msg = core_part
 
             _apply_inbox_safe_headers(
                 msg,

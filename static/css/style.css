@@ -3051,6 +3051,19 @@ html, body {
   background: #ffffff;
 }
 
+.ann-md-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+
+.ann-md-toolbar .js-md-btn {
+  padding: 3px 9px;
+  min-width: 28px;
+  font-size: 12px;
+}
+
 .ann-plain-preview {
   width: 100%;
   height: 295px;

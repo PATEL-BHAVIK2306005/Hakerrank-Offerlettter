@@ -153,8 +153,8 @@
   }
 
   async function refreshAnnouncementPreview() {
-    const pre = document.getElementById("annPreviewText");
-    if (!pre) return;
+    const frame = document.getElementById("annPreviewFrame");
+    if (!frame) return;
     const res = await fetch("/api/announcements/preview", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -170,11 +170,50 @@
     });
     if (!res.ok) return;
     const data = await res.json();
-    const rawCc = (document.getElementById("annCcInput")?.value || "").trim();
-    const crewCc = document.getElementById("annCcCampusCrewCheck")?.checked ? "campuscrew@hackerrank.com" : "";
-    const ccCombined = [rawCc, crewCc].filter(Boolean).join(", ");
-    const headerMeta = `Subject: ${data.subject || ""}` + (ccCombined ? `\nCC: ${ccCombined}` : "");
-    pre.textContent = `${headerMeta}\n\n${data.plain_body || ""}`;
+    frame.srcdoc = data.html_body || "";
+  }
+
+  async function refreshNewsletterPreview() {
+    const frame = document.getElementById("nlPreviewFrame");
+    if (!frame || frame.hidden) return;
+    const res = await fetch("/api/announcements/preview", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        mode: "newsletter",
+        category: "newsletter",
+        sample_name: (document.getElementById("nlSimpleName")?.value || "").trim() || "Diya Patel",
+        subject: document.getElementById("nlSubjectInput")?.value || "",
+        body: document.getElementById("nlBodyInput")?.value || "",
+        newsletter_slug: document.getElementById("nlAssetSelect")?.value || "",
+        attach_file: Boolean(document.getElementById("nlAttachFileCheck")?.checked),
+      }),
+    });
+    if (!res.ok) return;
+    const data = await res.json();
+    frame.srcdoc = data.html_body || "";
+  }
+
+  function applyMarkdownToTextarea(textareaId, cmd) {
+    const ta = document.getElementById(textareaId);
+    if (!ta) return;
+    const start = ta.selectionStart || 0;
+    const end = ta.selectionEnd || 0;
+    const selected = ta.value.slice(start, end) || (cmd === "list" ? "Item 1" : "text");
+    let inserted = selected;
+    if (cmd === "bold") inserted = `**${selected}**`;
+    else if (cmd === "italic") inserted = `*${selected}*`;
+    else if (cmd === "list") {
+      inserted = selected.split("\n").map((l) => (l.trim().startsWith("- ") ? l : `- ${l}`)).join("\n");
+    } else if (cmd === "link") {
+      const url = window.prompt("Enter Link URL (https://...):", "https://");
+      if (!url) return;
+      const lbl = selected === "text" ? "Open Link" : selected;
+      inserted = `[${lbl}](${url.trim()})`;
+    }
+    ta.setRangeText(inserted, start, end, "end");
+    ta.focus();
+    ta.dispatchEvent(new Event("input", { bubbles: true }));
   }
 
   function populateNewsletterSelect(selectSlug = "") {
@@ -625,6 +664,27 @@
     });
   });
   document.getElementById("annCcCampusCrewCheck")?.addEventListener("change", refreshAnnouncementPreview);
+
+  document.querySelectorAll(".ann-md-toolbar .js-md-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const targetId = btn.closest(".ann-md-toolbar")?.dataset?.mdTarget;
+      if (targetId) applyMarkdownToTextarea(targetId, btn.dataset.md);
+    });
+  });
+
+  document.getElementById("btnNlTogglePreview")?.addEventListener("click", () => {
+    const frame = document.getElementById("nlPreviewFrame");
+    const btn = document.getElementById("btnNlTogglePreview");
+    if (!frame) return;
+    frame.hidden = !frame.hidden;
+    if (btn) btn.textContent = frame.hidden ? "Preview Email" : "Hide Preview";
+    if (!frame.hidden) refreshNewsletterPreview();
+  });
+
+  ["nlSubjectInput", "nlBodyInput", "nlSimpleName", "nlAssetSelect", "nlAttachFileCheck"].forEach((id) => {
+    document.getElementById(id)?.addEventListener("input", refreshNewsletterPreview);
+    document.getElementById(id)?.addEventListener("change", refreshNewsletterPreview);
+  });
 
   document.getElementById("btnAnnPreview")?.addEventListener("click", refreshAnnouncementPreview);
   document.getElementById("btnAnnSend")?.addEventListener("click", () => {

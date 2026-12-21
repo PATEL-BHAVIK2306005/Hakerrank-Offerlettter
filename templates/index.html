@@ -1192,7 +1192,14 @@
             </div>
             <div class="field-grid">
               <input type="text" id="annSubjectInput" placeholder="Announcement Subject ({% raw %}{{name}}{% endraw %} supported)" />
-              <textarea id="annBodyInput" rows="5" placeholder="Write your announcement email message... ({% raw %}{{name}}{% endraw %} merges recipient Name)"></textarea>
+              <div class="ann-md-toolbar" data-md-target="annBodyInput">
+                <button type="button" class="btn btn-secondary btn-sm js-md-btn" data-md="bold" title="Bold (**text**)"><strong>B</strong></button>
+                <button type="button" class="btn btn-secondary btn-sm js-md-btn" data-md="italic" title="Italic (*text*)"><em>I</em></button>
+                <button type="button" class="btn btn-secondary btn-sm js-md-btn" data-md="link" title="Link ([text](url))">Link</button>
+                <button type="button" class="btn btn-secondary btn-sm js-md-btn" data-md="list" title="Bullet list (- item)">• List</button>
+                <span class="empty-hint" style="font-size:11px;margin-left:auto;">Markdown + Corner QR</span>
+              </div>
+              <textarea id="annBodyInput" rows="5" placeholder="Write message using **Bold**, *Italic*, [Link](https://...) ({% raw %}{{name}}{% endraw %} supported)"></textarea>
               <div style="display:grid;grid-template-columns:1fr 1.4fr;gap:8px;">
                 <input type="text" id="annActionLabel" placeholder="Optional Link Label (e.g., Register Now)" />
                 <input type="url" id="annActionUrl" placeholder="Optional Action URL (https://...)" />
@@ -1265,10 +1272,10 @@
 
           <div class="db-subpanel">
             <div class="db-subpanel-head">
-              <strong>Simple Plain-Text Email Preview &amp; Delivery Log</strong>
+              <strong>Live Preview (Markdown · Corner QR + Fallback Link)</strong>
               <span id="annCatBadgeReadout" class="notif-item-pill">GENERAL ANNOUNCEMENT</span>
             </div>
-            <pre id="annPreviewText" class="ann-plain-preview">Loading plain-text email preview...</pre>
+            <iframe id="annPreviewFrame" class="ann-preview-frame" title="Announcement Markdown & QR Preview"></iframe>
             <div class="db-list-scroll" id="annSendLogList" style="max-height:130px;margin-top:8px;"></div>
           </div>
         </div>
@@ -1329,7 +1336,15 @@
 
             <div class="field-grid">
               <input type="text" id="nlSubjectInput" placeholder="Newsletter Subject * ({% raw %}{{name}}{% endraw %} supported)" value="HackerRank Campus Newsletter — Latest Edition" />
-              <textarea id="nlBodyInput" rows="3" placeholder="Newsletter message...">Hope your week is going great! I just wanted to share our latest HackerRank Campus Crew newsletter edition with you.</textarea>
+              <div class="ann-md-toolbar" data-md-target="nlBodyInput">
+                <button type="button" class="btn btn-secondary btn-sm js-md-btn" data-md="bold" title="Bold (**text**)"><strong>B</strong></button>
+                <button type="button" class="btn btn-secondary btn-sm js-md-btn" data-md="italic" title="Italic (*text*)"><em>I</em></button>
+                <button type="button" class="btn btn-secondary btn-sm js-md-btn" data-md="link" title="Link ([text](url))">Link</button>
+                <button type="button" class="btn btn-secondary btn-sm js-md-btn" data-md="list" title="Bullet list (- item)">• List</button>
+                <button type="button" class="btn btn-secondary btn-sm" id="btnNlTogglePreview" style="margin-left:auto;">Preview Email</button>
+              </div>
+              <textarea id="nlBodyInput" rows="3" placeholder="Newsletter message with **Bold**, *Italic*, [Link](https://...)...">Hope your week is going great! I just wanted to share our latest HackerRank Campus Crew newsletter edition with you.</textarea>
+              <iframe id="nlPreviewFrame" class="ann-preview-frame" style="height:190px;" hidden title="Newsletter Markdown & QR Preview"></iframe>
               <input type="text" id="nlCcInput" placeholder="CC Emails (optional, comma-separated)" />
               <label class="checkbox-inline" style="color:#cbd5e1;font-size:12px;">
                 <input type="checkbox" id="nlCcCampusCrewCheck" />
