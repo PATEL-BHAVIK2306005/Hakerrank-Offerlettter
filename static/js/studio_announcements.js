@@ -444,6 +444,128 @@
     });
   }
 
+  function renderSelectorCards(mode, items, containerId, tokenInputId, selectedTok) {
+    const container = document.getElementById(containerId);
+    const tokInp = document.getElementById(tokenInputId);
+    if (!container) return;
+    if (tokInp) tokInp.value = selectedTok || "";
+    const isForm = mode === "form";
+    const addLabel = isForm ? "+ Add New Form" : "+ Add New Poll";
+    const isNewMode = !selectedTok;
+
+    container.innerHTML = "";
+    const addCard = document.createElement("div");
+    addCard.dataset.cardAdd = "1";
+    addCard.style.cssText = isNewMode
+      ? "cursor:pointer;border:1px dashed #00ea64;background:rgba(0,234,100,0.12);border-radius:9px;padding:8px 10px;display:flex;flex-direction:column;justify-content:center;align-items:center;gap:3px;min-height:54px;transition:border-color .15s,background .15s;"
+      : "cursor:pointer;border:1px dashed rgba(34,197,94,0.38);background:rgba(4,20,12,0.45);border-radius:9px;padding:8px 10px;display:flex;flex-direction:column;justify-content:center;align-items:center;gap:3px;min-height:54px;transition:border-color .15s,background .15s;";
+    addCard.innerHTML = `
+      <span style="font-size:12px;font-weight:700;color:#86efac;">${addLabel}</span>
+      <span style="font-size:10px;color:#94a3b8;">Click to create</span>
+    `;
+    addCard.addEventListener("click", () => {
+      loadPollIntoEditor(mode, "");
+      document.getElementById(isForm ? "formTitleInput" : "pollTitleInput")?.focus();
+    });
+    container.appendChild(addCard);
+
+    items.forEach((p) => {
+      const isSelected = p.token === selectedTok;
+      const respCount = Number(p.total_responses || 0);
+      const card = document.createElement("div");
+      card.dataset.cardToken = p.token;
+      card.style.cssText = isSelected
+        ? "cursor:pointer;border:1px solid #00ea64;background:rgba(0,234,100,0.14);border-radius:9px;padding:8px 10px;display:flex;flex-direction:column;gap:5px;transition:border-color .15s,background .15s;"
+        : "cursor:pointer;border:1px solid rgba(34,197,94,0.22);background:rgba(4,20,12,0.68);border-radius:9px;padding:8px 10px;display:flex;flex-direction:column;gap:5px;transition:border-color .15s,background .15s;";
+      card.innerHTML = `
+        <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:6px;">
+          <span style="font-size:12px;font-weight:600;color:#f8fafc;line-height:1.25;word-break:break-word;">${esc(p.title || p.token)}</span>
+          <button type="button" class="js-card-del" title="Delete" style="background:none;border:none;color:#94a3b8;cursor:pointer;font-size:12px;line-height:1;padding:0 2px;">✕</button>
+        </div>
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;">
+          <span style="font-size:10px;color:#94a3b8;font-family:monospace;">${esc(p.token)}</span>
+          <span style="font-size:10px;font-weight:700;padding:1px 6px;border-radius:999px;${respCount > 0 ? "background:rgba(0,234,100,0.22);color:#86efac;" : "background:rgba(148,163,184,0.14);color:#cbd5e1;"}">${respCount} resp</span>
+        </div>
+      `;
+      card.querySelector(".js-card-del").addEventListener("click", async (ev) => {
+        ev.stopPropagation();
+        if (!window.confirm(`Delete "${p.title || p.token}" (${p.token}) and its responses?`)) return;
+        const rDel = await fetch(`/api/polls/${encodeURIComponent(p.token)}`, { method: "DELETE" });
+        if (rDel.ok) {
+          const nextTok = tokInp?.value === p.token ? "" : (tokInp?.value || "");
+          await refreshPollsMetadata(nextTok);
+          if (!nextTok) loadPollIntoEditor(mode, "");
+          S().showToast("Deleted cleanly");
+        }
+      });
+      card.addEventListener("click", () => {
+        loadPollIntoEditor(mode, p.token);
+      });
+      container.appendChild(card);
+    });
+  }
+
+  function renderSelectorCards(mode, items, containerId, tokenInputId, selectedTok) {
+    const container = document.getElementById(containerId);
+    const tokInp = document.getElementById(tokenInputId);
+    if (!container) return;
+    if (tokInp) tokInp.value = selectedTok || "";
+    const isForm = mode === "form";
+    const addLabel = isForm ? "+ Add New Form" : "+ Add New Poll";
+    const isNewMode = !selectedTok;
+
+    container.innerHTML = "";
+    const addCard = document.createElement("div");
+    addCard.dataset.cardAdd = "1";
+    addCard.style.cssText = isNewMode
+      ? "cursor:pointer;border:1px dashed #00ea64;background:rgba(0,234,100,0.12);border-radius:9px;padding:8px 10px;display:flex;flex-direction:column;justify-content:center;align-items:center;gap:3px;min-height:54px;transition:border-color .15s,background .15s;"
+      : "cursor:pointer;border:1px dashed rgba(34,197,94,0.38);background:rgba(4,20,12,0.45);border-radius:9px;padding:8px 10px;display:flex;flex-direction:column;justify-content:center;align-items:center;gap:3px;min-height:54px;transition:border-color .15s,background .15s;";
+    addCard.innerHTML = `
+      <span style="font-size:12px;font-weight:700;color:#86efac;">${addLabel}</span>
+      <span style="font-size:10px;color:#94a3b8;">Click to create</span>
+    `;
+    addCard.addEventListener("click", () => {
+      loadPollIntoEditor(mode, "");
+      document.getElementById(isForm ? "formTitleInput" : "pollTitleInput")?.focus();
+    });
+    container.appendChild(addCard);
+
+    items.forEach((p) => {
+      const isSelected = p.token === selectedTok;
+      const respCount = Number(p.total_responses || 0);
+      const card = document.createElement("div");
+      card.dataset.cardToken = p.token;
+      card.style.cssText = isSelected
+        ? "cursor:pointer;border:1px solid #00ea64;background:rgba(0,234,100,0.14);border-radius:9px;padding:8px 10px;display:flex;flex-direction:column;gap:5px;transition:border-color .15s,background .15s;"
+        : "cursor:pointer;border:1px solid rgba(34,197,94,0.22);background:rgba(4,20,12,0.68);border-radius:9px;padding:8px 10px;display:flex;flex-direction:column;gap:5px;transition:border-color .15s,background .15s;";
+      card.innerHTML = `
+        <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:6px;">
+          <span style="font-size:12px;font-weight:600;color:#f8fafc;line-height:1.25;word-break:break-word;">${esc(p.title || p.token)}</span>
+          <button type="button" class="js-card-del" title="Delete" style="background:none;border:none;color:#94a3b8;cursor:pointer;font-size:12px;line-height:1;padding:0 2px;">✕</button>
+        </div>
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;">
+          <span style="font-size:10px;color:#94a3b8;font-family:monospace;">${esc(p.token)}</span>
+          <span style="font-size:10px;font-weight:700;padding:1px 6px;border-radius:999px;${respCount > 0 ? "background:rgba(0,234,100,0.22);color:#86efac;" : "background:rgba(148,163,184,0.14);color:#cbd5e1;"}">${respCount} resp</span>
+        </div>
+      `;
+      card.querySelector(".js-card-del").addEventListener("click", async (ev) => {
+        ev.stopPropagation();
+        if (!window.confirm(`Delete "${p.title || p.token}" (${p.token}) and its responses?`)) return;
+        const rDel = await fetch(`/api/polls/${encodeURIComponent(p.token)}`, { method: "DELETE" });
+        if (rDel.ok) {
+          const nextTok = tokInp?.value === p.token ? "" : (tokInp?.value || "");
+          await refreshPollsMetadata(nextTok);
+          if (!nextTok) loadPollIntoEditor(mode, "");
+          S().showToast("Deleted cleanly");
+        }
+      });
+      card.addEventListener("click", () => {
+        loadPollIntoEditor(mode, p.token);
+      });
+      container.appendChild(card);
+    });
+  }
+
   async function refreshPollsMetadata(selectTok = "") {
     try {
       const res = await fetch("/api/polls");
@@ -452,30 +574,28 @@
       pollsList = data.polls || [];
       defaultPollFields = data.default_fields || [];
 
-      const pollSel = document.getElementById("pollExistingSelect");
-      const formSel = document.getElementById("formExistingSelect");
+      const pollTokInp = document.getElementById("pollEditingToken");
+      const formTokInp = document.getElementById("formEditingToken");
       const respSel = document.getElementById("respPollSelect");
 
-      if (pollSel) {
-        const cur = selectTok || pollSel.value;
-        const onlyPolls = pollsList.filter((p) => p.mode === "poll");
-        pollSel.innerHTML = '<option value="">-- Create New Poll or Edit Existing --</option>' +
-          onlyPolls.map((p) => `<option value="${esc(p.token)}">${esc(p.title)} (${p.total_responses || 0} resp)</option>`).join("");
-        if (cur && onlyPolls.some((p) => p.token === cur)) pollSel.value = cur;
-      }
-      if (formSel) {
-        const cur = selectTok || formSel.value;
-        const onlyForms = pollsList.filter((p) => p.mode === "form");
-        formSel.innerHTML = '<option value="">-- Create New Form or Edit Existing --</option>' +
-          onlyForms.map((p) => `<option value="${esc(p.token)}">${esc(p.title)} (${p.total_responses || 0} resp)</option>`).join("");
-        if (cur && onlyForms.some((p) => p.token === cur)) formSel.value = cur;
-      }
+      const onlyPolls = pollsList.filter((p) => p.mode === "poll");
+      const curPoll = (selectTok && onlyPolls.some((p) => p.token === selectTok))
+        ? selectTok
+        : ((pollTokInp?.value && onlyPolls.some((p) => p.token === pollTokInp.value)) ? pollTokInp.value : "");
+      renderSelectorCards("poll", onlyPolls, "pollCardsList", "pollEditingToken", curPoll);
+
+      const onlyForms = pollsList.filter((p) => p.mode === "form");
+      const curForm = (selectTok && onlyForms.some((p) => p.token === selectTok))
+        ? selectTok
+        : ((formTokInp?.value && onlyForms.some((p) => p.token === formTokInp.value)) ? formTokInp.value : "");
+      renderSelectorCards("form", onlyForms, "formCardsList", "formEditingToken", curForm);
+
       if (respSel) {
-        const cur = selectTok || respSel.value;
-        respSel.innerHTML = '<option value="">-- Select Poll or Response Form --</option>' +
-          pollsList.map((p) => `<option value="${esc(p.token)}">[${p.mode === "form" ? "Form" : "Poll"}] ${esc(p.title)} (${p.pending_count || 0}/${p.batch_size || 20} pending)</option>`).join("");
-        if (cur && pollsList.some((p) => p.token === cur)) respSel.value = cur;
-        else if (!respSel.value && pollsList.length) respSel.value = pollsList[0].token;
+        const cur = respSel.value || "__all__";
+        respSel.innerHTML = '<option value="__all__">All Polls &amp; Response Forms (Grouped by Form)</option>' +
+          pollsList.map((p) => `<option value="${esc(p.token)}">[${p.mode === "form" ? "Form" : "Poll"}] ${esc(p.title)} · ${p.total_responses || 0} resp (${esc(p.token)})</option>`).join("");
+        if (cur !== "__all__" && pollsList.some((p) => p.token === cur)) respSel.value = cur;
+        else respSel.value = "__all__";
       }
     } catch (_) {}
   }
@@ -484,12 +604,36 @@
     const isForm = mode === "form";
     const found = pollsList.find((p) => p.token === token);
     const fieldsRef = isForm ? formBuilderFields : pollBuilderFields;
+    const tokInp = document.getElementById(isForm ? "formEditingToken" : "pollEditingToken");
+    const cardsEl = document.getElementById(isForm ? "formCardsList" : "pollCardsList");
+    if (tokInp) tokInp.value = found ? found.token : "";
+    if (cardsEl) {
+      const addCardEl = cardsEl.querySelector("[data-card-add]");
+      if (addCardEl) {
+        addCardEl.style.borderColor = !found ? "#00ea64" : "rgba(34,197,94,0.38)";
+        addCardEl.style.background = !found ? "rgba(0,234,100,0.12)" : "rgba(4,20,12,0.45)";
+      }
+      cardsEl.querySelectorAll("[data-card-token]").forEach((c) => {
+        const active = Boolean(found && c.dataset.cardToken === found.token);
+        c.style.borderColor = active ? "#00ea64" : "rgba(34,197,94,0.22)";
+        c.style.background = active ? "rgba(0,234,100,0.14)" : "rgba(4,20,12,0.68)";
+      });
+    }
+    const tokInp = document.getElementById(isForm ? "formEditingToken" : "pollEditingToken");
+    const cardsEl = document.getElementById(isForm ? "formCardsList" : "pollCardsList");
+    if (tokInp) tokInp.value = found ? found.token : "";
+    if (cardsEl) {
+      cardsEl.querySelectorAll("[data-card-token]").forEach((c) => {
+        const active = Boolean(found && c.dataset.cardToken === found.token);
+        c.style.borderColor = active ? "#00ea64" : "rgba(34,197,94,0.22)";
+        c.style.background = active ? "rgba(0,234,100,0.14)" : "rgba(4,20,12,0.68)";
+      });
+    }
     if (!found) {
       document.getElementById(isForm ? "formTitleInput" : "pollTitleInput").value = "";
       document.getElementById(isForm ? "formDescInput" : "pollDescInput").value = "";
       document.getElementById(isForm ? "formNotifyEmailInput" : "pollNotifyEmailInput").value = "";
       document.getElementById(isForm ? "formNotifyCcInput" : "pollNotifyCcInput").value = "";
-      document.getElementById(isForm ? "formBatchSizeInput" : "pollBatchSizeInput").value = "20";
       document.getElementById(isForm ? "formUrlReadout" : "pollUrlReadout").textContent = "Fill details and click Save to generate public link.";
       fieldsRef.splice(0, fieldsRef.length, ...defaultPollFields.map((f) => ({ ...f })));
       renderFieldSchemaBuilder(isForm ? "formFieldsBuilder" : "pollFieldsBuilder", fieldsRef);
@@ -503,16 +647,16 @@
     }
     document.getElementById(isForm ? "formNotifyEmailInput" : "pollNotifyEmailInput").value = found.notify_email || "";
     document.getElementById(isForm ? "formNotifyCcInput" : "pollNotifyCcInput").value = found.notify_cc || "";
-    document.getElementById(isForm ? "formBatchSizeInput" : "pollBatchSizeInput").value = String(found.batch_size || 20);
     document.getElementById(isForm ? "formUrlReadout" : "pollUrlReadout").innerHTML =
-      `Public Link: <a href="${esc(found.public_url)}" target="_blank" rel="noopener" style="color:#86efac;">${esc(found.public_url)}</a> · Batch ${found.pending_count || 0}/${found.batch_size || 20} pending`;
+      `Public Link: <a href="${esc(found.public_url)}" target="_blank" rel="noopener" style="color:#86efac;">${esc(found.public_url)}</a> · ${found.total_responses || 0} response(s)`;
     fieldsRef.splice(0, fieldsRef.length, ...(found.fields_json || defaultPollFields).map((f) => ({ ...f })));
     renderFieldSchemaBuilder(isForm ? "formFieldsBuilder" : "pollFieldsBuilder", fieldsRef);
   }
 
   async function savePollOrForm(mode) {
     const isForm = mode === "form";
-    const tok = document.getElementById(isForm ? "formExistingSelect" : "pollExistingSelect")?.value || "";
+    const tok = document.getElementById(isForm ? "formEditingToken" : "pollEditingToken")?.value || "";
+    const existing = pollsList.find((p) => p.token === tok);
     const payload = {
       token: tok,
       mode,
@@ -520,7 +664,7 @@
       description: document.getElementById(isForm ? "formDescInput" : "pollDescInput").value,
       notify_email: document.getElementById(isForm ? "formNotifyEmailInput" : "pollNotifyEmailInput").value,
       notify_cc: document.getElementById(isForm ? "formNotifyCcInput" : "pollNotifyCcInput").value,
-      batch_size: parseInt(document.getElementById(isForm ? "formBatchSizeInput" : "pollBatchSizeInput").value || "20", 10),
+      batch_size: existing?.batch_size || 20,
       fields: isForm ? formBuilderFields : pollBuilderFields,
     };
     if (!isForm) {
@@ -553,41 +697,107 @@
     S().showToast("Link & Corner QR attached to Announcement Email!");
   }
 
+  function renderResponseGroupCard(group) {
+    const poll = group.poll || {};
+    const fields = group.fields || poll.fields_json || [];
+    const rows = group.responses || [];
+    const isPoll = poll.mode !== "form";
+    const total = Number(group.total ?? rows.length);
+    const tok = poll.token || "";
+
+    const card = document.createElement("div");
+    card.style.cssText = "border:1px solid rgba(34,197,94,0.22);border-radius:10px;background:rgba(4,20,12,0.72);padding:10px 12px;";
+
+    const head = document.createElement("div");
+    head.style.cssText = "display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:8px;";
+    head.innerHTML = `
+      <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+        <span style="font-size:11px;font-weight:700;padding:2px 8px;border-radius:999px;background:rgba(0,234,100,0.14);color:#86efac;border:1px solid rgba(0,234,100,0.28);">${isPoll ? "Poll" : "Form"}</span>
+        <strong style="color:#f8fafc;font-size:13px;">${esc(poll.title || tok)}</strong>
+        <span style="font-size:11px;color:#94a3b8;">${esc(tok)}</span>
+        <span style="font-size:11px;color:#4ade80;font-weight:600;">${total} response(s)</span>
+      </div>
+      <div style="display:flex;gap:6px;align-items:center;">
+        <a href="/api/polls/${encodeURIComponent(tok)}/export.csv" class="btn btn-secondary btn-sm" style="text-decoration:none;">Export CSV</a>
+      </div>
+    `;
+    card.appendChild(head);
+
+    if (!rows.length) {
+      const empty = document.createElement("div");
+      empty.style.cssText = "font-size:12px;color:#94a3b8;padding:4px 2px;";
+      empty.textContent = "No submissions yet for this form.";
+      card.appendChild(empty);
+      return card;
+    }
+
+    const wrap = document.createElement("div");
+    wrap.className = "ann-mini-table-wrap";
+    wrap.style.maxHeight = "240px";
+    const colsHtml = (isPoll ? "<th>Choice</th>" : "") + fields.map((f) => `<th>${esc(f.label)}</th>`).join("") + "<th>Time</th>";
+    const bodyHtml = rows.map((r) => {
+      const ans = r.answers_json || {};
+      const choiceCell = isPoll ? `<td><strong>${esc(r.choice)}</strong></td>` : "";
+      const fieldCells = fields.map((f) => `<td>${esc(ans[f.key] || (f.key === "note" ? ans.note : "") || "-")}</td>`).join("");
+      return `<tr>${choiceCell}${fieldCells}<td>${esc(r.created_at || "")}</td></tr>`;
+    }).join("");
+    wrap.innerHTML = `<table class="ann-mini-table"><thead><tr>${colsHtml}</tr></thead><tbody>${bodyHtml}</tbody></table>`;
+    card.appendChild(wrap);
+    return card;
+  }
+
   async function loadPollResponses() {
-    const tok = document.getElementById("respPollSelect")?.value;
+    const tok = document.getElementById("respPollSelect")?.value || "__all__";
     const summaryEl = document.getElementById("respSummaryStrip");
-    const thead = document.getElementById("respTableHead");
-    const tbody = document.getElementById("respTableBody");
-    if (!tok) {
-      if (summaryEl) summaryEl.textContent = "Create or select a Poll / Response Form to inspect responses.";
-      if (thead) thead.innerHTML = "";
-      if (tbody) tbody.innerHTML = "";
+    const container = document.getElementById("respGroupsContainer");
+    const exportBtn = document.getElementById("btnExportPollCsv");
+    const digestBtn = document.getElementById("btnSendPollPendingNow");
+    if (!container) return;
+
+    if (tok === "__all__") {
+      if (exportBtn) exportBtn.hidden = true;
+      if (digestBtn) digestBtn.hidden = true;
+      const res = await fetch("/api/polls/all-responses");
+      const data = await res.json();
+      if (!res.ok) {
+        if (summaryEl) summaryEl.textContent = data.error || "Failed to load responses";
+        return;
+      }
+      const groups = data.groups || [];
+      if (summaryEl) {
+        summaryEl.textContent = `Showing ${data.total_forms || groups.length} Poll(s) & Form(s) · ${data.total_responses || 0} total response(s) collected.`;
+      }
+      container.innerHTML = "";
+      if (!groups.length) {
+        container.innerHTML = '<div class="empty-hint">No Polls or Response Forms created yet.</div>';
+        return;
+      }
+      groups.forEach((g) => container.appendChild(renderResponseGroupCard(g)));
       return;
     }
+
+    if (exportBtn) exportBtn.hidden = false;
+    if (digestBtn) digestBtn.hidden = false;
     const res = await fetch(`/api/polls/${encodeURIComponent(tok)}/responses`);
     const data = await res.json();
     if (!res.ok) {
       if (summaryEl) summaryEl.textContent = data.error || "Failed to load responses";
       return;
     }
-    const poll = data.poll;
+    const poll = data.poll || {};
     const rows = data.responses || [];
     const fields = poll.fields_json || [];
     const errNote = poll.last_digest_error ? ` · Last email warning: ${poll.last_digest_error}` : "";
-    summaryEl.textContent = `Total: ${data.total} · Eligible: ${data.eligible_total} · Pending for next ${poll.batch_size || 20}-batch email: ${data.pending_for_batch}/${poll.batch_size || 20} · Last Batch Sent: #${poll.last_batch_no || 0}${errNote}`;
-
-    thead.innerHTML = `<tr><th>Choice</th>${fields.map((f) => `<th>${esc(f.label)}</th>`).join("")}<th>Batch</th><th>Time</th></tr>`;
-    tbody.innerHTML = rows.length
-      ? rows.map((r) => {
-          const ans = r.answers_json || {};
-          return `<tr>
-            <td><strong>${esc(r.choice)}</strong></td>
-            ${fields.map((f) => `<td>${esc(ans[f.key] || (f.key === "note" ? ans.note : "") || "-")}</td>`).join("")}
-            <td>${r.digest_batch_no ? `#${r.digest_batch_no}` : "Pending"}</td>
-            <td>${esc(r.created_at || "")}</td>
-          </tr>`;
-        }).join("")
-      : `<tr><td colspan="${fields.length + 3}" style="color:#94a3b8;padding:10px;">No submissions yet.</td></tr>`;
+    if (summaryEl) {
+      summaryEl.textContent = `${poll.title || tok} · Total: ${data.total || 0} · Eligible: ${data.eligible_total || 0}${errNote}`;
+    }
+    container.innerHTML = "";
+    container.appendChild(renderResponseGroupCard({
+      poll,
+      fields,
+      responses: rows,
+      total: data.total || rows.length,
+    }));
   }
 
   // -------------------------------------------------------------------------
@@ -944,15 +1154,15 @@
     });
   });
 
-  // Poll & Form builder events
-  document.getElementById("pollExistingSelect")?.addEventListener("change", (e) => loadPollIntoEditor("poll", e.target.value));
-  document.getElementById("formExistingSelect")?.addEventListener("change", (e) => loadPollIntoEditor("form", e.target.value));
+  // Poll & Form builder events (Widget Cards + Editor)
   document.getElementById("btnNewPollDraft")?.addEventListener("click", () => {
-    document.getElementById("pollExistingSelect").value = "";
+    const tokInp = document.getElementById("pollEditingToken");
+    if (tokInp) tokInp.value = "";
     loadPollIntoEditor("poll", "");
   });
   document.getElementById("btnNewFormDraft")?.addEventListener("click", () => {
-    document.getElementById("formExistingSelect").value = "";
+    const tokInp = document.getElementById("formEditingToken");
+    if (tokInp) tokInp.value = "";
     loadPollIntoEditor("form", "");
   });
   document.getElementById("btnAddPollField")?.addEventListener("click", () => {
@@ -969,11 +1179,17 @@
   document.getElementById("btnUseFormInEmail")?.addEventListener("click", () => attachPollOrFormToEmail("form"));
 
   async function handleDeletePollOrForm(mode) {
-    const selId = mode === "form" ? "formExistingSelect" : "pollExistingSelect";
-    const tok = document.getElementById(selId)?.value;
-    if (!tok || !window.confirm("Delete this Poll / Form and its collected responses?")) return;
+    const tokInpId = mode === "form" ? "formEditingToken" : "pollEditingToken";
+    const tok = document.getElementById(tokInpId)?.value;
+    if (!tok) {
+      S().showToast("Select a card above first to delete.");
+      return;
+    }
+    if (!window.confirm("Delete this Poll / Form and its collected responses?")) return;
     const res = await fetch(`/api/polls/${encodeURIComponent(tok)}`, { method: "DELETE" });
     if (res.ok) {
+      const tokInp = document.getElementById(tokInpId);
+      if (tokInp) tokInp.value = "";
       await refreshPollsMetadata("");
       loadPollIntoEditor(mode, "");
       S().showToast("Deleted cleanly");
@@ -983,14 +1199,17 @@
   document.getElementById("btnDeleteForm")?.addEventListener("click", () => handleDeletePollOrForm("form"));
 
   document.getElementById("respPollSelect")?.addEventListener("change", loadPollResponses);
-  document.getElementById("btnRefreshPollResponses")?.addEventListener("click", loadPollResponses);
+  document.getElementById("btnRefreshPollResponses")?.addEventListener("click", async () => {
+    await refreshPollsMetadata();
+    await loadPollResponses();
+  });
   document.getElementById("btnExportPollCsv")?.addEventListener("click", () => {
     const tok = document.getElementById("respPollSelect")?.value;
-    if (tok) window.location.href = `/api/polls/${encodeURIComponent(tok)}/export.csv`;
+    if (tok && tok !== "__all__") window.location.href = `/api/polls/${encodeURIComponent(tok)}/export.csv`;
   });
   document.getElementById("btnSendPollPendingNow")?.addEventListener("click", async () => {
     const tok = document.getElementById("respPollSelect")?.value;
-    if (!tok) return;
+    if (!tok || tok === "__all__") return;
     const btn = document.getElementById("btnSendPollPendingNow");
     btn.disabled = true;
     try {

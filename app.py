@@ -79,6 +79,7 @@ from storage import (
     upsert_offer,
 )
 from vault_store import (
+    _invalidate_aux_cache,
     create_password_request,
     create_poll_response,
     create_user,
@@ -3502,6 +3503,8 @@ def api_delete_email_template(slug: str):
 @app.route("/api/announcements/meta", methods=["GET"])
 @_require_perm("can_send_announcements")
 def api_announcements_meta():
+    _invalidate_aux_cache("studio_polls")
+    _invalidate_aux_cache("poll_responses")
     assets = list_newsletter_assets(limit=30)
     base_url = request.host_url.rstrip("/")
     enriched = []
@@ -4194,9 +4197,17 @@ def api_polls():
     ctx = _current_user_ctx()
     base_url = _effective_base_url()
     if request.method == "GET":
+        _invalidate_aux_cache("studio_polls")
+        _invalidate_aux_cache("poll_responses")
+        all_resps = list_poll_responses("", limit=2000)
+        resp_by_tok: Dict[str, List[Dict[str, Any]]] = {}
+        for r in all_resps:
+            tok = (r.get("poll_token") or "").strip()
+            if tok:
+                resp_by_tok.setdefault(tok, []).append(r)
         items = []
-        for p in list_polls(limit=50):
-            resps = list_poll_responses(p["token"], limit=1000)
+        for p in list_polls(limit=100):
+            resps = resp_by_tok.get(p["token"], [])
             yes_rows = [r for r in resps if (r.get("choice") or "") == "Yes"] if p.get("mode") == "poll" else resps
             pending_count = sum(1 for r in yes_rows if int(r.get("digest_batch_no") or 0) == 0)
             row = dict(p)
@@ -4206,6 +4217,7 @@ def api_polls():
             route_prefix = "form" if p.get("mode") == "form" else "poll"
             row["public_url"] = f"{base_url}/{route_prefix}/{p['token']}"
             items.append(row)
+        items.sort(key=lambda x: (1 if x.get("total_responses", 0) > 0 else 0, x.get("total_responses", 0)), reverse=True)
         return jsonify({"polls": items, "default_fields": DEFAULT_POLL_FIELDS})
 
     data = request.get_json(silent=True) or {}
@@ -4250,9 +4262,52 @@ def api_delete_poll(token: str):
     return jsonify({"deleted": True})
 
 
+@app.route("/api/polls/all-responses", methods=["GET"])
+@_require_perm("can_send_announcements")
+def api_all_poll_responses():
+    _invalidate_aux_cache("studio_polls")
+    _invalidate_aux_cache("poll_responses")
+    base_url = _effective_base_url()
+    polls = list_polls(limit=100)
+    all_resps = list_poll_responses("", limit=2000)
+    resp_by_tok: Dict[str, List[Dict[str, Any]]] = {}
+    for r in all_resps:
+        tok = (r.get("poll_token") or "").strip()
+        if tok:
+            resp_by_tok.setdefault(tok, []).append(r)
+
+    groups = []
+    for p in polls:
+        tok = p["token"]
+        rows = resp_by_tok.get(tok, [])
+        eligible = [r for r in rows if (r.get("choice") or "") == "Yes"] if p.get("mode") == "poll" else rows
+        pending = sum(1 for r in eligible if int(r.get("digest_batch_no") or 0) == 0)
+        route_prefix = "form" if p.get("mode") == "form" else "poll"
+        p_out = dict(p)
+        p_out["public_url"] = f"{base_url}/{route_prefix}/{tok}"
+        fields_schema = _normalize_poll_fields(p.get("fields_json"))
+        groups.append({
+            "poll": p_out,
+            "fields": fields_schema,
+            "responses": list(reversed(rows)),
+            "total": len(rows),
+            "eligible_total": len(eligible),
+            "pending_for_batch": pending,
+        })
+
+    groups.sort(key=lambda g: (1 if g["total"] > 0 else 0, g["total"]), reverse=True)
+    return jsonify({
+        "groups": groups,
+        "total_forms": len(groups),
+        "total_responses": sum(g["total"] for g in groups),
+    })
+
+
 @app.route("/api/polls/<token>/responses", methods=["GET"])
 @_require_perm("can_send_announcements")
 def api_poll_responses_list(token: str):
+    _invalidate_aux_cache("studio_polls")
+    _invalidate_aux_cache("poll_responses")
     poll = get_poll_by_token(token)
     if not poll:
         return jsonify({"error": "Poll / Form not found."}), 404
