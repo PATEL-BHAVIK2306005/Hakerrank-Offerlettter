@@ -74,6 +74,53 @@ def resolve_image_bytes(src: str) -> Optional[bytes]:
     return None
 
 
+_HTML_SIZE_MAP = {
+    "1": 7.5,
+    "2": 9.0,
+    "3": 10.5,
+    "4": 12.0,
+    "5": 14.5,
+    "6": 18.0,
+    "7": 24.0,
+}
+
+
+def _parse_font_size_pt(val: Optional[str]) -> Optional[float]:
+    if not val:
+        return None
+    v = val.strip().lower()
+    if v in _HTML_SIZE_MAP:
+        return _HTML_SIZE_MAP[v]
+    m_pt = re.match(r"^(\d+(?:\.\d+)?)\s*pt$", v)
+    if m_pt:
+        return max(7.0, min(32.0, float(m_pt.group(1))))
+    m_px = re.match(r"^(\d+(?:\.\d+)?)\s*px$", v)
+    if m_px:
+        return max(7.0, min(32.0, float(m_px.group(1)) * 0.75))
+    return None
+
+
+def _parse_line_height(val: Optional[str]) -> Optional[float]:
+    if not val:
+        return None
+    v = val.strip().lower()
+    if v == "normal":
+        return 1.4
+    m = re.match(r"^(\d+(?:\.\d+)?)$", v)
+    if m:
+        return max(0.9, min(2.6, float(m.group(1))))
+    return None
+
+
+def _parse_indent_mm(css: Dict[str, str]) -> float:
+    for prop in ("margin-left", "padding-left", "text-indent"):
+        v = (css.get(prop) or "").strip().lower()
+        m = re.match(r"^(\d+(?:\.\d+)?)\s*px$", v)
+        if m:
+            return min(50.0, float(m.group(1)) * 0.264583)
+    return 0.0
+
+
 class _HTMLToPdfBlocks(HTMLParser):
     def __init__(self) -> None:
         super().__init__(convert_charrefs=True)
@@ -95,7 +142,7 @@ class _HTMLToPdfBlocks(HTMLParser):
 
     def _ensure_block(self, kind: str = "p", align: Optional[str] = None) -> dict:
         if self._current_block is None:
-            self._current_block = {"kind": kind, "align": align, "runs": []}
+            self._current_block = {"kind": kind, "align": align, "line_height": None, "indent_mm": 0.0, "runs": []}
         return self._current_block
 
     def _flush_block(self) -> None:
@@ -135,16 +182,29 @@ class _HTMLToPdfBlocks(HTMLParser):
             rgb = _css_color_to_rgb(css["color"])
             if rgb:
                 new_style["color"] = rgb
-        if tag == "font" and attr_map.get("color"):
-            rgb = _css_color_to_rgb(attr_map["color"])
-            if rgb:
-                new_style["color"] = rgb
+        if "font-size" in css:
+            pt = _parse_font_size_pt(css["font-size"])
+            if pt:
+                new_style["font_size"] = pt
+        if tag == "font":
+            if attr_map.get("color"):
+                rgb = _css_color_to_rgb(attr_map["color"])
+                if rgb:
+                    new_style["color"] = rgb
+            if attr_map.get("size"):
+                pt = _parse_font_size_pt(attr_map["size"])
+                if pt:
+                    new_style["font_size"] = pt
 
         self._style_stack.append(new_style)
 
         align = css.get("text-align") or attr_map.get("align")
         if align not in ("left", "center", "right", "justify"):
             align = None
+        blk_lh = _parse_line_height(css.get("line-height"))
+        blk_indent = _parse_indent_mm(css)
+        if tag == "blockquote" and blk_indent <= 0.0:
+            blk_indent = 10.0
 
         if tag == "img":
             parent_align = self._current_block.get("align") if self._current_block else None
@@ -161,13 +221,16 @@ class _HTMLToPdfBlocks(HTMLParser):
 
         if tag in ("h1", "h2", "h3"):
             self._flush_block()
-            self._current_block = {"kind": tag, "align": align, "runs": []}
+            self._current_block = {"kind": tag, "align": align, "line_height": blk_lh, "indent_mm": blk_indent, "runs": []}
         elif tag in ("p", "div", "blockquote"):
             if not self._in_cell:
                 self._flush_block()
-                self._current_block = {"kind": "p", "align": align, "runs": []}
-            elif self._current_block is not None and align:
-                self._current_block["align"] = align
+                self._current_block = {"kind": "p", "align": align, "line_height": blk_lh, "indent_mm": blk_indent, "runs": []}
+            elif self._current_block is not None:
+                if align:
+                    self._current_block["align"] = align
+                if blk_lh:
+                    self._current_block["line_height"] = blk_lh
         elif tag in ("ul", "ol"):
             self._flush_block()
             self._list_stack.append(tag)
@@ -183,6 +246,8 @@ class _HTMLToPdfBlocks(HTMLParser):
                 "kind": "li_ol" if list_type == "ol" else "li_ul",
                 "num": num,
                 "align": align,
+                "line_height": blk_lh,
+                "indent_mm": blk_indent,
                 "runs": [],
             }
         elif tag == "br":
@@ -245,10 +310,16 @@ class _HTMLToPdfBlocks(HTMLParser):
 
 
 class _OfferPDF(FPDF):
-    def __init__(self, watermark: str = "") -> None:
+    def __init__(self, watermark: str = "", page_margin: str = "normal") -> None:
         super().__init__(orientation="P", unit="mm", format="Letter")
-        self.set_margins(18, 16, 18)
-        self.set_auto_page_break(auto=True, margin=16)
+        margin_map = {
+            "compact": (13, 12, 13, 12),
+            "wide": (24, 18, 24, 16),
+            "normal": (18, 14, 18, 13),
+        }
+        lm, tm, rm, bm = margin_map.get((page_margin or "normal").strip().lower(), margin_map["normal"])
+        self.set_margins(lm, tm, rm)
+        self.set_auto_page_break(auto=True, margin=bm)
         self.font_family_name = "Helvetica"
         self.watermark_text = (watermark or "").strip()
         self._register_unicode_fonts()
@@ -256,12 +327,15 @@ class _OfferPDF(FPDF):
     def header(self) -> None:
         if not self.watermark_text:
             return
+        # Save and restore FPDF cursor so centered watermark NEVER shifts body y down!
+        saved_x, saved_y = self.get_x(), self.get_y()
         with self.local_context():
-            self.set_font(self.font_family_name, "B", 38)
-            self.set_text_color(218, 224, 232)
+            self.set_font(self.font_family_name, "B", 36)
+            self.set_text_color(224, 229, 236)
             with self.rotation(35, x=self.w / 2.0, y=self.h / 2.0):
                 self.set_xy(20, self.h / 2.0 - 8)
                 self.cell(self.w - 40, 16, _safe_text(self, self.watermark_text), align="C")
+        self.set_xy(saved_x, saved_y)
 
     def _register_unicode_fonts(self) -> None:
         candidates = [
@@ -319,7 +393,7 @@ def _safe_text(pdf: _OfferPDF, text: str) -> str:
 
 def _render_runs_line(pdf: _OfferPDF, runs: List[dict], base_size: float, default_bold: bool, default_color: Tuple[int, int, int], align: str, line_h: float) -> None:
     if not runs:
-        pdf.ln(line_h * 0.6)
+        pdf.ln(min(3.2, line_h * 0.55))
         return
 
     # If block has uniform alignment other than left and simple text, render via multi_cell/write
@@ -328,16 +402,17 @@ def _render_runs_line(pdf: _OfferPDF, runs: List[dict], base_size: float, defaul
         or r.get("style", {}).get("italic")
         or r.get("style", {}).get("underline")
         or r.get("style", {}).get("color")
+        or r.get("style", {}).get("font_size")
         or r.get("style", {}).get("link")
         for r in runs
     )
 
-    if align in ("center", "right") and not has_mixed_styles:
+    if align in ("center", "right", "justify") and not has_mixed_styles:
         style_flag = "B" if default_bold else ""
         pdf.set_font(pdf.font_family_name, style_flag, base_size)
         pdf.set_text_color(*default_color)
         full_text = _safe_text(pdf, "".join(r["text"] for r in runs).strip())
-        a_map = {"center": "C", "right": "R"}
+        a_map = {"center": "C", "right": "R", "justify": "J"}
         pdf.multi_cell(0, line_h, full_text, align=a_map[align])
         return
 
@@ -349,7 +424,8 @@ def _render_runs_line(pdf: _OfferPDF, runs: List[dict], base_size: float, defaul
             for r in runs:
                 st = r.get("style", {})
                 fstyle = ("B" if (st.get("bold") or default_bold) else "") + ("I" if st.get("italic") else "")
-                pdf.set_font(pdf.font_family_name, fstyle, base_size)
+                fsize = float(st.get("font_size") or base_size)
+                pdf.set_font(pdf.font_family_name, fstyle, fsize)
                 total_w += pdf.get_string_width(_safe_text(pdf, r["text"]))
             avail = pdf.w - pdf.l_margin - pdf.r_margin
             if total_w < avail:
@@ -365,9 +441,11 @@ def _render_runs_line(pdf: _OfferPDF, runs: List[dict], base_size: float, defaul
         if st.get("underline"):
             fstyle += "U"
         color = st.get("color") or default_color
-        pdf.set_font(pdf.font_family_name, fstyle, base_size)
+        fsize = float(st.get("font_size") or base_size)
+        pdf.set_font(pdf.font_family_name, fstyle, fsize)
         pdf.set_text_color(*color)
-        pdf.write(line_h, _safe_text(pdf, r["text"]), link=st.get("link") or "")
+        eff_lh = max(line_h, fsize * 0.46)
+        pdf.write(eff_lh, _safe_text(pdf, r["text"]), link=st.get("link") or "")
 
     pdf.ln(line_h)
 
@@ -408,30 +486,39 @@ def _prepare_4k_image_stream(raw: bytes, target_edge: int = 2048, max_edge: int 
         return io.BytesIO(png_bytes), px_w, px_h
 
 
-def html_to_pdf_bytes(html_content: str, title: str = "Offer Letter", watermark: str = "") -> bytes:
+def html_to_pdf_bytes(
+    html_content: str,
+    title: str = "Offer Letter",
+    watermark: str = "",
+    page_margin: str = "normal",
+) -> bytes:
     """Convert rich HTML from the live editor into a crisp 4K-grade Letter-sized PDF."""
     parser = _HTMLToPdfBlocks()
     parser.feed(html_content or "<p></p>")
     parser.close()
 
-    pdf = _OfferPDF(watermark=watermark)
+    pdf = _OfferPDF(watermark=watermark, page_margin=page_margin)
     pdf.set_compression(True)
     pdf.set_title(title)
     pdf.set_creator("HackerRank OfferLetter Studio (2048px 4K PDF)")
     pdf.add_page()
 
     avail_w = pdf.w - pdf.l_margin - pdf.r_margin
+    consecutive_blanks = 0
 
     for block in parser.blocks:
         kind = block.get("kind", "p")
         align = block.get("align") or "left"
+        blk_lh = block.get("line_height")
+        blk_indent = float(block.get("indent_mm") or 0.0)
 
         if kind == "img":
+            consecutive_blanks = 0
             raw = resolve_image_bytes(block.get("src", ""))
             if raw:
                 try:
                     img_stream, px_w, px_h = _prepare_4k_image_stream(raw)
-                    req_w_mm = 54.0
+                    req_w_mm = 52.0
                     w_str = str(block.get("width", ""))
                     m = re.match(r"(\d+)", w_str)
                     if m:
@@ -443,20 +530,22 @@ def html_to_pdf_bytes(html_content: str, title: str = "Offer Letter", watermark:
                     elif align == "right":
                         x = pdf.w - pdf.r_margin - req_w_mm
                     pdf.image(img_stream, x=x, y=pdf.get_y(), w=req_w_mm)
-                    pdf.set_y(pdf.get_y() + img_h_mm + 3.0)
+                    pdf.set_y(pdf.get_y() + img_h_mm + 2.5)
                 except Exception:
                     pass
             continue
 
         if kind == "hr":
-            y = pdf.get_y() + 2.0
+            consecutive_blanks = 0
+            y = pdf.get_y() + 1.5
             pdf.set_draw_color(203, 213, 225)
             pdf.set_line_width(0.35)
             pdf.line(pdf.l_margin, y, pdf.w - pdf.r_margin, y)
-            pdf.set_y(y + 4.0)
+            pdf.set_y(y + 3.5)
             continue
 
         if kind == "table":
+            consecutive_blanks = 0
             rows = block.get("rows", [])
             if not rows:
                 continue
@@ -476,12 +565,11 @@ def html_to_pdf_bytes(html_content: str, title: str = "Offer Letter", watermark:
                 pdf.set_draw_color(203, 213, 225)
                 pdf.set_fill_color(241, 245, 249) if is_header else pdf.set_fill_color(255, 255, 255)
 
-                # Compute row height cleanly
                 line_counts = [
-                    max(1, len(pdf.multi_cell(col_w - 4, 5.5, txt, dry_run=True, output="LINES")))
+                    max(1, len(pdf.multi_cell(col_w - 4, 5.2, txt, dry_run=True, output="LINES")))
                     for txt in cell_texts
                 ]
-                row_h = max(line_counts) * 5.5 + 3.0
+                row_h = max(line_counts) * 5.2 + 2.6
                 if pdf.get_y() + row_h > pdf.h - pdf.b_margin:
                     pdf.add_page()
                 start_y = pdf.get_y()
@@ -490,48 +578,71 @@ def html_to_pdf_bytes(html_content: str, title: str = "Offer Letter", watermark:
                     cx = start_x + idx * col_w
                     pdf.set_xy(cx, start_y)
                     pdf.rect(cx, start_y, col_w, row_h, style="DF")
-                    pdf.set_xy(cx + 2, start_y + 1.5)
-                    pdf.multi_cell(col_w - 4, 5.5, txt, border=0, align="L")
+                    pdf.set_xy(cx + 2, start_y + 1.3)
+                    pdf.multi_cell(col_w - 4, 5.2, txt, border=0, align="L")
                 pdf.set_y(start_y + row_h)
-            pdf.ln(3.0)
+            pdf.ln(2.5)
             continue
 
         runs = block.get("runs", [])
+        plain_block = "".join(r.get("text", "") for r in runs).replace("\u00a0", " ").strip()
+        is_blank_block = not plain_block
+        if is_blank_block:
+            # Avoid blank white space at the top of a page or stacked empty paragraphs
+            if pdf.get_y() <= pdf.t_margin + 1.5:
+                continue
+            consecutive_blanks += 1
+            if consecutive_blanks > 1:
+                continue
+            pdf.ln(2.4)
+            continue
+
+        consecutive_blanks = 0
+        lh_mult = (float(blk_lh) / 1.45) if blk_lh else 1.0
+
         if kind == "h1":
-            pdf.ln(1.5)
-            _render_runs_line(pdf, runs, 18.0, True, (15, 23, 42), align, 7.8)
-            pdf.ln(1.5)
+            pdf.ln(1.2)
+            _render_runs_line(pdf, runs, 18.0, True, (15, 23, 42), align, round(7.4 * lh_mult, 2))
+            pdf.ln(1.2)
         elif kind == "h2":
-            pdf.ln(2.0)
-            _render_runs_line(pdf, runs, 13.5, True, (30, 58, 138), align, 6.5)
-            pdf.ln(1.0)
+            pdf.ln(1.6)
+            _render_runs_line(pdf, runs, 13.5, True, (30, 58, 138), align, round(6.2 * lh_mult, 2))
+            pdf.ln(0.8)
         elif kind == "h3":
-            pdf.ln(1.5)
-            _render_runs_line(pdf, runs, 11.5, True, (51, 65, 85), align, 5.8)
-            pdf.ln(0.5)
+            pdf.ln(1.2)
+            _render_runs_line(pdf, runs, 11.5, True, (51, 65, 85), align, round(5.5 * lh_mult, 2))
+            pdf.ln(0.4)
         elif kind in ("li_ul", "li_ol"):
-            if pdf.get_y() + 6.5 > pdf.h - pdf.b_margin:
+            row_lh = round(5.3 * lh_mult, 2)
+            if pdf.get_y() + row_lh + 1.0 > pdf.h - pdf.b_margin:
                 pdf.add_page()
             saved_l = pdf.l_margin
+            base_l = saved_l + blk_indent
             if kind == "li_ol":
-                pdf.set_x(saved_l + 4.0)
+                pdf.set_x(base_l + 4.0)
                 pdf.set_font(pdf.font_family_name, "B", 10.5)
                 pdf.set_text_color(15, 23, 42)
-                pdf.write(5.6, _safe_text(pdf, f"{block.get('num', 1)}. "))
+                pdf.write(row_lh, _safe_text(pdf, f"{block.get('num', 1)}. "))
             else:
-                # Draw a crisp vector circle bullet so Linux/Vercel Helvetica never renders '*'
-                bullet_x = saved_l + 5.6
-                bullet_y = pdf.get_y() + 2.8
+                bullet_x = base_l + 5.6
+                bullet_y = pdf.get_y() + (row_lh * 0.5)
                 pdf.set_fill_color(30, 41, 59)
-                pdf.circle(bullet_x, bullet_y, 0.75, style="F")
-            pdf.set_left_margin(saved_l + 9.0)
-            pdf.set_x(saved_l + 9.0)
-            _render_runs_line(pdf, runs, 10.5, False, (30, 41, 59), "left", 5.6)
+                pdf.circle(bullet_x, bullet_y, 0.72, style="F")
+            pdf.set_left_margin(base_l + 9.0)
+            pdf.set_x(base_l + 9.0)
+            _render_runs_line(pdf, runs, 10.5, False, (30, 41, 59), "left", row_lh)
             pdf.set_left_margin(saved_l)
-            pdf.ln(0.8)
+            pdf.ln(0.5)
         else:
-            _render_runs_line(pdf, runs, 10.5, False, (30, 41, 59), align, 5.6)
-            pdf.ln(1.8)
+            row_lh = round(5.3 * lh_mult, 2)
+            saved_l = pdf.l_margin
+            if blk_indent > 0:
+                pdf.set_left_margin(saved_l + blk_indent)
+                pdf.set_x(saved_l + blk_indent)
+            _render_runs_line(pdf, runs, 10.5, False, (30, 41, 59), align, row_lh)
+            if blk_indent > 0:
+                pdf.set_left_margin(saved_l)
+            pdf.ln(1.3)
 
     out = pdf.output()
     return bytes(out) if isinstance(out, (bytes, bytearray)) else out.encode("latin-1")

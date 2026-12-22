@@ -2308,10 +2308,16 @@ def api_export_pdf():
         html_content = render_merge_fields(html_content, merge_data)
 
     status_val = (data.get("status") or "Draft").strip()
+    page_margin = (data.get("page_margin") or "normal").strip().lower()
     watermark = "" if status_val in ("Approved", "Sent", "Accepted") else f"{status_val.upper()} - NOT APPROVED"
     candidate_name = (merge_data.get("candidate_name") or "Candidate").strip()
     safe_name = re.sub(r"[^a-zA-Z0-9_-]+", "_", candidate_name).strip("_") or "Offer_Letter"
-    pdf_bytes = html_to_pdf_bytes(html_content, title=f"Offer Letter - {candidate_name}", watermark=watermark)
+    pdf_bytes = html_to_pdf_bytes(
+        html_content,
+        title=f"Offer Letter - {candidate_name}",
+        watermark=watermark,
+        page_margin=page_margin,
+    )
 
     return send_file(
         io.BytesIO(pdf_bytes),

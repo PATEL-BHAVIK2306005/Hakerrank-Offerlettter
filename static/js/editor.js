@@ -145,8 +145,7 @@
       <p>You will take ownership of this initiative and work towards building an engaged and skilled developer community at your institution.</p>
       <p>We are confident in your leadership and look forward to your contributions.</p>
       <p>Congratulations and welcome to the {{company_name}} {{department}}.</p>
-      <p><br></p>
-      <p><strong>{{hr_name}}</strong><br>{{hr_title}}<br>{{company_name}}</p>
+      <p style="margin-top: 10px;">Best regards,<br><strong>{{hr_name}}</strong><br>{{hr_title}}<br>{{company_name}}</p>
     `,
     standard: `
       <h1 style="text-align: center;">{{company_name}}</h1>
@@ -175,9 +174,7 @@
       </ul>
       <h2>3. Offer Acceptance</h2>
       <p>Please review and confirm your acceptance of this offer on or before <strong>{{expiry_date}}</strong>. Should you have any questions, feel free to reply directly to this email.</p>
-      <p><br></p>
-      <p>Warm regards,</p>
-      <p><strong>{{hr_name}}</strong><br>{{company_name}}</p>
+      <p style="margin-top: 10px;">Warm regards,<br><strong>{{hr_name}}</strong><br>{{company_name}}</p>
       <hr>
       <p><strong>Candidate Acceptance:</strong> ___________________________ &nbsp;&nbsp; <strong>Date:</strong> _______________</p>
     `,
@@ -195,8 +192,7 @@
         <li><strong>Mentor / Reporting Lead:</strong> {{hr_name}}</li>
       </ul>
       <p>During this program, you will collaborate on real-world engineering deliverables and receive regular mentorship. Please confirm your acceptance by <strong>{{expiry_date}}</strong>.</p>
-      <p><br></p>
-      <p>Sincerely,<br><strong>{{hr_name}}</strong><br>{{company_name}}</p>
+      <p style="margin-top: 10px;">Sincerely,<br><strong>{{hr_name}}</strong><br>{{company_name}}</p>
     `,
     executive: `
       <h1>{{company_name}}</h1>
@@ -217,8 +213,7 @@
         </tbody>
       </table>
       <p>This offer is subject to standard background verification and execution of our confidentiality agreement. We look forward to building the next chapter together.</p>
-      <p><br></p>
-      <p>With best regards,<br><strong>{{hr_name}}</strong><br>{{company_name}}</p>
+      <p style="margin-top: 10px;">With best regards,<br><strong>{{hr_name}}</strong><br>{{company_name}}</p>
     `,
   };
 
@@ -291,10 +286,15 @@
     }
   }
 
+  try {
+    document.execCommand("defaultParagraphSeparator", false, "p");
+  } catch (_) {}
+
   function saveSelection() {
     const sel = window.getSelection();
     if (sel && sel.rangeCount > 0 && editor.contains(sel.anchorNode)) {
       savedSelectionRange = sel.getRangeAt(0).cloneRange();
+      syncRibbonFromCursor();
     }
   }
 
@@ -307,30 +307,151 @@
     }
   }
 
+  function getSelectedBlockElements() {
+    restoreSelection();
+    const sel = window.getSelection();
+    const blockTags = new Set(["P", "H1", "H2", "H3", "H4", "LI", "BLOCKQUOTE", "DIV"]);
+    const blocks = [];
+    const seen = new Set();
+
+    function closestBlock(node) {
+      let cur = node && node.nodeType === 3 ? node.parentElement : node;
+      while (cur && cur !== editor) {
+        if (blockTags.has(cur.tagName)) return cur;
+        cur = cur.parentElement;
+      }
+      return null;
+    }
+
+    if (sel && sel.rangeCount > 0 && editor.contains(sel.anchorNode)) {
+      const range = sel.getRangeAt(0);
+      editor.querySelectorAll("p, h1, h2, h3, h4, li, blockquote").forEach((el) => {
+        try {
+          if (range.intersectsNode(el) && !seen.has(el)) {
+            seen.add(el);
+            blocks.push(el);
+          }
+        } catch (_) {}
+      });
+      if (!blocks.length) {
+        const startBlk = closestBlock(range.startContainer);
+        if (startBlk) {
+          seen.add(startBlk);
+          blocks.push(startBlk);
+        }
+      }
+      if (!blocks.length && range.startContainer && range.startContainer.nodeType === 3 && range.startContainer.parentElement === editor) {
+        const p = document.createElement("p");
+        const tn = range.startContainer;
+        editor.insertBefore(p, tn);
+        p.appendChild(tn);
+        blocks.push(p);
+      }
+    }
+    return blocks;
+  }
+
+  function syncRibbonFromCursor() {
+    const lhSel = document.getElementById("lineHeightSelect");
+    if (!lhSel) return;
+    const sel = window.getSelection();
+    if (!sel || sel.rangeCount === 0 || !editor.contains(sel.anchorNode)) return;
+    let cur = sel.anchorNode.nodeType === 3 ? sel.anchorNode.parentElement : sel.anchorNode;
+    while (cur && cur !== editor) {
+      if (cur.style && cur.style.lineHeight) {
+        const val = parseFloat(cur.style.lineHeight);
+        if (!Number.isNaN(val)) {
+          const match = Array.from(lhSel.options).find((o) => Math.abs(parseFloat(o.value) - val) < 0.05);
+          if (match) lhSel.value = match.value;
+          return;
+        }
+      }
+      cur = cur.parentElement;
+    }
+    lhSel.value = "1.5";
+  }
+
   function execCmd(cmd, value = null) {
     restoreSelection();
     document.execCommand(cmd, false, value);
     saveSelection();
     updateStats();
     markUnsaved();
+    syncPreviewIfActive();
+  }
+
+  function saveMergePrefs() {
+    try {
+      const m = {};
+      document.querySelectorAll("[data-merge]").forEach((inp) => {
+        m[inp.dataset.merge] = inp.value;
+      });
+      localStorage.setItem("offer_studio_merge_v2", JSON.stringify(m));
+      localStorage.setItem("offer_studio_prefs_v2", JSON.stringify({
+        page_margin: document.getElementById("pageMarginSelect")?.value || "normal",
+        active_offer_id: activeOfferId,
+        active_offer_status: activeOfferStatus,
+      }));
+    } catch (_) {}
   }
 
   function markUnsaved() {
     saveIndicator.textContent = "Unsaved changes";
     localStorage.setItem("offer_studio_draft_v2", editor.innerHTML);
+    saveMergePrefs();
   }
 
-  // Initialize editor content
+  // Restore saved merge fields + page margin prefs cleanly so edits never disappear on reload
+  try {
+    const savedMerge = JSON.parse(localStorage.getItem("offer_studio_merge_v2") || "null");
+    if (savedMerge && typeof savedMerge === "object") {
+      document.querySelectorAll("[data-merge]").forEach((inp) => {
+        if (savedMerge[inp.dataset.merge] !== undefined) {
+          inp.value = savedMerge[inp.dataset.merge];
+        }
+      });
+    }
+    const savedPrefs = JSON.parse(localStorage.getItem("offer_studio_prefs_v2") || "null");
+    if (savedPrefs && typeof savedPrefs === "object") {
+      const pm = savedPrefs.page_margin || "normal";
+      const pmSel = document.getElementById("pageMarginSelect");
+      if (pmSel) pmSel.value = pm;
+      [editor, preview].forEach((el) => {
+        el.classList.remove("margins-compact", "margins-wide");
+        if (pm === "compact") el.classList.add("margins-compact");
+        else if (pm === "wide") el.classList.add("margins-wide");
+      });
+    }
+  } catch (_) {}
+
+  // Initialize editor content & normalize accidental multi-blank paragraphs
   const cachedDraft = localStorage.getItem("offer_studio_draft_v2");
-  editor.innerHTML = (cachedDraft || TEMPLATES.hackerrank).trim();
+  editor.innerHTML = (cachedDraft || TEMPLATES.hackerrank)
+    .replace(/(<p>\s*(?:<br\s*\/?>|&nbsp;|\s)*<\/p>\s*){2,}/gi, "<p><br></p>")
+    .trim();
   updateStats();
 
   editor.addEventListener("input", () => {
     markUnsaved();
     updateStats();
+    syncPreviewIfActive();
   });
   editor.addEventListener("mouseup", saveSelection);
   editor.addEventListener("keyup", saveSelection);
+  editor.addEventListener("blur", () => {
+    localStorage.setItem("offer_studio_draft_v2", editor.innerHTML);
+    saveMergePrefs();
+  });
+  window.addEventListener("beforeunload", () => {
+    localStorage.setItem("offer_studio_draft_v2", editor.innerHTML);
+    saveMergePrefs();
+  });
+  document.addEventListener("selectionchange", () => {
+    const sel = window.getSelection();
+    if (sel && sel.rangeCount > 0 && editor.contains(sel.anchorNode)) {
+      savedSelectionRange = sel.getRangeAt(0).cloneRange();
+    }
+  });
 
   // Mode toggle
   document.getElementById("btnModeEdit").addEventListener("click", () => setMode(false));
@@ -492,9 +613,23 @@
     }
   });
 
+  ["formatBlockSelect", "fontFamilySelect", "fontSizeSelect", "lineHeightSelect", "pageMarginSelect"].forEach((selId) => {
+    document.getElementById(selId)?.addEventListener("mousedown", saveSelection);
+  });
+
   document.getElementById("lineHeightSelect").addEventListener("change", (e) => {
-    editor.style.lineHeight = e.target.value;
-    preview.style.lineHeight = e.target.value;
+    const val = e.target.value;
+    const blocks = getSelectedBlockElements();
+    if (blocks.length) {
+      blocks.forEach((blk) => {
+        blk.style.lineHeight = val;
+      });
+      showToast(`Line spacing ${val} applied to selected paragraph`);
+    } else {
+      showToast("Click inside a line or highlight text first to set its spacing");
+    }
+    markUnsaved();
+    syncPreviewIfActive();
   });
 
   document.getElementById("pageMarginSelect").addEventListener("change", (e) => {
@@ -504,6 +639,7 @@
       if (val === "compact") el.classList.add("margins-compact");
       else if (val === "wide") el.classList.add("margins-wide");
     });
+    markUnsaved();
   });
 
   // Image Size & Alignment Controller
@@ -658,9 +794,10 @@
     syncPreviewIfActive();
   });
 
-  // Merge fields live input
+  // Merge fields live input (also persist edits so reload never wipes them)
   document.querySelectorAll("[data-merge]").forEach((input) => {
     input.addEventListener("input", () => {
+      saveMergePrefs();
       syncPreviewIfActive();
     });
   });
@@ -708,6 +845,7 @@
           merge_data: mergeData,
           apply_merge: true,
           status: activeOfferStatus || "Draft",
+          page_margin: document.getElementById("pageMarginSelect")?.value || "normal",
         }),
       });
       if (!res.ok) throw new Error("PDF export failed");

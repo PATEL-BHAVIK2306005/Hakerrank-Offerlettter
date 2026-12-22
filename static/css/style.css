@@ -1448,11 +1448,11 @@ html, body {
 }
 
 .word-page.margins-compact {
-  padding: 40px 48px;
+  padding: 32px 44px;
 }
 
 .word-page.margins-wide {
-  padding: 80px 92px;
+  padding: 64px 80px;
 }
 
 .ribbon-select {
@@ -1810,14 +1810,14 @@ html, body {
   width: 816px; /* 8.5in at 96dpi */
   min-height: 1056px; /* 11in at 96dpi */
   background: #ffffff;
-  padding: 64px 72px;
+  padding: 48px 60px;
   box-shadow: var(--shadow-paper);
   border-radius: 4px;
   outline: none;
   color: #1e293b;
   font-family: Calibri, Arial, sans-serif;
   font-size: 15px;
-  line-height: 1.6;
+  line-height: 1.45;
   transform-origin: top center;
 }
 
@@ -1829,18 +1829,28 @@ html, body {
 
 .word-page h2 {
   font-size: 18px;
-  margin: 18px 0 8px;
+  margin: 14px 0 6px;
   color: #1e3a8a;
 }
 
 .word-page h3 {
   font-size: 15.5px;
-  margin: 14px 0 6px;
+  margin: 12px 0 5px;
   color: #334155;
 }
 
 .word-page p {
-  margin: 0 0 11px;
+  margin: 0 0 8px;
+}
+
+.word-page ul,
+.word-page ol {
+  margin: 4px 0 8px;
+  padding-left: 24px;
+}
+
+.word-page li {
+  margin: 0 0 3px;
 }
 
 .word-page a {
