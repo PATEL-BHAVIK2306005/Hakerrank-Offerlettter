@@ -619,16 +619,6 @@
         c.style.background = active ? "rgba(0,234,100,0.14)" : "rgba(4,20,12,0.68)";
       });
     }
-    const tokInp = document.getElementById(isForm ? "formEditingToken" : "pollEditingToken");
-    const cardsEl = document.getElementById(isForm ? "formCardsList" : "pollCardsList");
-    if (tokInp) tokInp.value = found ? found.token : "";
-    if (cardsEl) {
-      cardsEl.querySelectorAll("[data-card-token]").forEach((c) => {
-        const active = Boolean(found && c.dataset.cardToken === found.token);
-        c.style.borderColor = active ? "#00ea64" : "rgba(34,197,94,0.22)";
-        c.style.background = active ? "rgba(0,234,100,0.14)" : "rgba(4,20,12,0.68)";
-      });
-    }
     if (!found) {
       document.getElementById(isForm ? "formTitleInput" : "pollTitleInput").value = "";
       document.getElementById(isForm ? "formDescInput" : "pollDescInput").value = "";
