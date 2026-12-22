@@ -889,3 +889,129 @@ def upsert_email_template(
 
 def delete_email_template(slug: str) -> bool:
     return _aux_delete("email_templates", "slug", slug)
+
+
+# ---------------------------------------------------------------------------
+# Poll-Based & Typed Response Form Announcements + 20-20 Batch Tracking
+# ---------------------------------------------------------------------------
+
+DEFAULT_POLL_FIELDS: List[Dict[str, Any]] = [
+    {"key": "name", "label": "Full Name", "type": "string", "required": True, "options": ""},
+    {"key": "email", "label": "Email ID", "type": "email", "required": True, "options": ""},
+    {"key": "university", "label": "University Name", "type": "string", "required": True, "options": ""},
+    {"key": "hod_email", "label": "Placement HOD or Department HOD Email ID", "type": "email", "required": True, "options": ""},
+]
+
+
+def list_polls(limit: int = 50) -> List[Dict[str, Any]]:
+    return _aux_list("studio_polls", order_desc=True, limit=limit)
+
+
+def get_poll_by_token(token: str) -> Optional[Dict[str, Any]]:
+    clean = (token or "").strip()
+    if not clean:
+        return None
+    for item in list_polls(limit=150):
+        if (item.get("token") or "") == clean:
+            return item
+    return None
+
+
+def upsert_poll_record(
+    *,
+    token: str = "",
+    mode: str = "poll",
+    title: str,
+    description: str = "",
+    yes_label: str = "Yes, Count Me In",
+    no_label: str = "No, Not Right Now",
+    fields_json: Optional[List[Dict[str, Any]]] = None,
+    notify_email: str = "",
+    notify_cc: str = "",
+    batch_size: int = 20,
+    created_by: str = "",
+) -> Dict[str, Any]:
+    clean_tok = (token or "").strip() or f"{'form' if mode == 'form' else 'poll'}-{secrets.token_hex(4)}"
+    existing = get_poll_by_token(clean_tok)
+    now_iso = _now_iso()
+    rec = {
+        "token": clean_tok,
+        "mode": "form" if mode == "form" else "poll",
+        "title": title.strip(),
+        "description": description.strip(),
+        "yes_label": (yes_label or "Yes, Count Me In").strip(),
+        "no_label": (no_label or "No, Not Right Now").strip(),
+        "fields_json": fields_json if fields_json is not None else [dict(f) for f in DEFAULT_POLL_FIELDS],
+        "notify_email": notify_email.strip().lower(),
+        "notify_cc": notify_cc.strip(),
+        "batch_size": max(1, min(200, int(batch_size or 20))),
+        "last_batch_no": int(existing.get("last_batch_no") or 0) if existing else 0,
+        "last_digest_error": existing.get("last_digest_error", "") if existing else "",
+        "is_active": True if not existing else bool(existing.get("is_active", True)),
+        "created_by": (existing.get("created_by") if existing else "") or created_by,
+        "created_at": (existing.get("created_at") if existing else "") or now_iso,
+        "updated_at": now_iso,
+    }
+    return _aux_upsert("studio_polls", "token", clean_tok, rec)
+
+
+def update_poll_meta(token: str, **updates: Any) -> Optional[Dict[str, Any]]:
+    rec = get_poll_by_token(token)
+    if not rec:
+        return None
+    rec.update(updates)
+    rec["updated_at"] = _now_iso()
+    return _aux_upsert("studio_polls", "token", token, rec)
+
+
+def delete_poll(token: str) -> bool:
+    for resp in list_poll_responses(token, limit=500):
+        _aux_delete("poll_responses", "id", str(resp.get("id") or ""))
+    return _aux_delete("studio_polls", "token", token)
+
+
+def list_poll_responses(poll_token: str = "", limit: int = 500) -> List[Dict[str, Any]]:
+    rows = _aux_list("poll_responses", order_desc=False, limit=limit)
+    if poll_token:
+        return [r for r in rows if (r.get("poll_token") or "") == poll_token]
+    return rows
+
+
+def has_poll_response_email(poll_token: str, email_addr: str) -> bool:
+    target = (email_addr or "").strip().lower()
+    if not target:
+        return False
+    for r in list_poll_responses(poll_token, limit=500):
+        if (r.get("respondent_email") or "").strip().lower() == target:
+            return True
+    return False
+
+
+def create_poll_response(
+    *,
+    poll_token: str,
+    choice: str,
+    respondent_email: str,
+    answers_json: Dict[str, Any],
+    submitted_ip: str = "",
+) -> Dict[str, Any]:
+    rid = f"pr-{int(time.time() * 1000)}-{secrets.token_hex(3)}"
+    rec = {
+        "id": rid,
+        "poll_token": poll_token,
+        "choice": choice,
+        "respondent_email": (respondent_email or "").strip().lower(),
+        "answers_json": answers_json,
+        "digest_batch_no": 0,
+        "submitted_ip": submitted_ip,
+        "created_at": _now_iso(),
+    }
+    return _aux_upsert("poll_responses", "id", rid, rec)
+
+
+def mark_poll_responses_batch(response_ids: List[str], batch_no: int) -> None:
+    id_set = set(response_ids)
+    for r in list_poll_responses(limit=500):
+        if str(r.get("id") or "") in id_set:
+            r["digest_batch_no"] = int(batch_no)
+            _aux_upsert("poll_responses", "id", str(r["id"]), r)

@@ -1,0 +1,343 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>{{ poll.title if poll else 'Form Unavailable' }} · HackerRank Campus Crew</title>
+  <link rel="icon" href="{{ url_for('static', filename='img/hackerrank-h-icon.png', v=asset_v|default(1)) }}" />
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+      background: radial-gradient(circle at top, #0b2618 0%, #050c08 55%, #020503 100%);
+      color: #f1f5f9;
+      padding: 28px 16px;
+      display: flex;
+      justify-content: center;
+      align-items: flex-start;
+    }
+    .pf-card {
+      width: 100%;
+      max-width: 640px;
+      background: rgba(9, 20, 14, 0.94);
+      border: 1px solid rgba(0, 234, 100, 0.3);
+      border-top: 5px solid #00ea64;
+      border-radius: 14px;
+      padding: 26px;
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
+    }
+    .pf-brand {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding-bottom: 14px;
+      margin-bottom: 18px;
+      border-bottom: 1px solid rgba(0, 234, 100, 0.18);
+      flex-wrap: wrap;
+    }
+    .pf-logos {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .pf-h-icon {
+      width: 34px;
+      height: 34px;
+      border-radius: 7px;
+      border: 1px solid rgba(0, 234, 100, 0.35);
+    }
+    .pf-wordmark {
+      font-size: 19px;
+      font-weight: 800;
+      letter-spacing: -0.02em;
+      color: #ffffff;
+    }
+    .pf-green-box {
+      display: inline-block;
+      width: 10px;
+      height: 15px;
+      background: #00ea64;
+      margin-left: 4px;
+      vertical-align: middle;
+      border-radius: 2px;
+    }
+    .pf-pill {
+      font-size: 11px;
+      font-weight: 700;
+      padding: 4px 10px;
+      border-radius: 999px;
+      background: rgba(0, 234, 100, 0.14);
+      border: 1px solid rgba(0, 234, 100, 0.35);
+      color: #86efac;
+    }
+    h1 {
+      margin: 0 0 8px;
+      font-size: 22px;
+      color: #ecfdf5;
+    }
+    .pf-desc {
+      margin: 0 0 20px;
+      color: #cbd5e1;
+      font-size: 14px;
+      line-height: 1.55;
+      white-space: pre-line;
+    }
+    .pf-choice-row {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 12px;
+      margin-bottom: 18px;
+    }
+    .pf-choice-btn {
+      padding: 13px 16px;
+      border-radius: 10px;
+      border: 1.5px solid rgba(0, 234, 100, 0.3);
+      background: rgba(5, 13, 9, 0.85);
+      color: #e2e8f0;
+      font-size: 14.5px;
+      font-weight: 700;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+    .pf-choice-btn:hover {
+      border-color: #00ea64;
+    }
+    .pf-choice-btn.active-yes {
+      background: linear-gradient(135deg, #068932 0%, #00d95c 100%);
+      color: #04120a;
+      border-color: #00ea64;
+    }
+    .pf-choice-btn.active-no {
+      background: rgba(239, 68, 68, 0.18);
+      border-color: #f87171;
+      color: #fecaca;
+    }
+    .pf-field {
+      margin-bottom: 14px;
+    }
+    .pf-field label {
+      display: block;
+      font-size: 13px;
+      font-weight: 600;
+      color: #d1fae5;
+      margin-bottom: 6px;
+    }
+    .pf-field input,
+    .pf-field textarea,
+    .pf-field select {
+      width: 100%;
+      padding: 10px 12px;
+      border-radius: 8px;
+      border: 1px solid rgba(0, 234, 100, 0.28);
+      background: rgba(4, 10, 7, 0.92);
+      color: #f8fafc;
+      font-size: 14px;
+      font-family: inherit;
+      outline: none;
+    }
+    .pf-field input:focus,
+    .pf-field textarea:focus,
+    .pf-field select:focus {
+      border-color: #00ea64;
+      box-shadow: 0 0 0 2px rgba(0, 234, 100, 0.18);
+    }
+    .pf-submit {
+      width: 100%;
+      margin-top: 8px;
+      padding: 12px 18px;
+      border: 0;
+      border-radius: 9px;
+      background: linear-gradient(135deg, #068932 0%, #00ea64 100%);
+      color: #04120a;
+      font-size: 15px;
+      font-weight: 800;
+      cursor: pointer;
+    }
+    .pf-submit:disabled {
+      opacity: 0.6;
+      cursor: not-allowed;
+    }
+    .pf-alert {
+      margin-top: 14px;
+      padding: 12px 14px;
+      border-radius: 9px;
+      font-size: 13.5px;
+    }
+    .pf-alert.error {
+      background: rgba(239, 68, 68, 0.14);
+      border: 1px solid rgba(248, 113, 113, 0.45);
+      color: #fecaca;
+    }
+    .pf-alert.ok {
+      background: rgba(0, 234, 100, 0.14);
+      border: 1px solid rgba(0, 234, 100, 0.45);
+      color: #bbf7d0;
+    }
+  </style>
+</head>
+<body>
+  <div class="pf-card">
+    <div class="pf-brand">
+      <div class="pf-logos">
+        <img class="pf-h-icon" src="{{ url_for('static', filename='img/hackerrank-h-icon.png', v=asset_v|default(1)) }}" alt="H" />
+        <div>
+          <span class="pf-wordmark">HackerRank</span><span class="pf-green-box" aria-hidden="true"></span>
+        </div>
+      </div>
+      <span class="pf-pill">{{ 'Response Form' if poll and poll.mode == 'form' else 'Campus Poll' }}</span>
+    </div>
+
+    {% if not poll %}
+      <h1>Poll / Form Unavailable</h1>
+      <p class="pf-desc">This poll or response form link is invalid or has been closed by the organizer.</p>
+    {% else %}
+      <h1>{{ poll.title }}</h1>
+      {% if poll.description %}
+        <p class="pf-desc">{{ poll.description }}</p>
+      {% endif %}
+
+      <form id="publicPollForm">
+        {% if poll.mode == 'poll' %}
+          <div class="pf-choice-row">
+            <button type="button" class="pf-choice-btn" id="btnPickYes">{{ poll.yes_label or 'Yes, Count Me In' }}</button>
+            <button type="button" class="pf-choice-btn" id="btnPickNo">{{ poll.no_label or 'No, Not Right Now' }}</button>
+          </div>
+        {% endif %}
+
+        <div id="dynamicFieldsWrap" {% if poll.mode == 'poll' %}hidden{% endif %}>
+          {% for f in fields_schema %}
+            <div class="pf-field">
+              <label for="pf_{{ f.key }}">
+                {{ f.label }}{% if f.required %} <span style="color:#00ea64;">*</span>{% endif %}
+              </label>
+              {% if f.type == 'textarea' %}
+                <textarea id="pf_{{ f.key }}" name="{{ f.key }}" data-req="{{ '1' if f.required else '0' }}" data-type="{{ f.type }}" rows="3"></textarea>
+              {% elif f.type == 'select' %}
+                <select id="pf_{{ f.key }}" name="{{ f.key }}" data-req="{{ '1' if f.required else '0' }}" data-type="{{ f.type }}">
+                  <option value="">-- Select {{ f.label }} --</option>
+                  {% for opt in (f.options or '').split(',') if opt.strip() %}
+                    <option value="{{ opt.strip() }}">{{ opt.strip() }}</option>
+                  {% endfor %}
+                </select>
+              {% else %}
+                {% set html_type = 'email' if f.type == 'email' else ('tel' if f.type == 'phone' else ('number' if f.type == 'number' else ('url' if f.type == 'url' else ('date' if f.type == 'date' else 'text')))) %}
+                <input id="pf_{{ f.key }}" name="{{ f.key }}" type="{{ html_type }}" data-req="{{ '1' if f.required else '0' }}" data-type="{{ f.type }}" placeholder="Enter {{ f.label }}" />
+              {% endif %}
+            </div>
+          {% endfor %}
+        </div>
+
+        <div id="noOptionalWrap" hidden>
+          <div class="pf-field">
+            <label for="pfNoEmail">Email ID (Optional)</label>
+            <input id="pfNoEmail" type="email" placeholder="your@email.com" />
+          </div>
+          <div class="pf-field">
+            <label for="pfNoNote">Reason / Feedback (Optional)</label>
+            <textarea id="pfNoNote" rows="2" placeholder="Optional note..."></textarea>
+          </div>
+        </div>
+
+        <button type="submit" class="pf-submit" id="btnPublicSubmit" {% if poll.mode == 'poll' %}disabled{% endif %}>
+          Submit Response
+        </button>
+      </form>
+
+      <div id="pfStatusBox" class="pf-alert" hidden></div>
+
+      <script>
+        (() => {
+          const mode = {{ poll.mode | tojson }};
+          const token = {{ poll.token | tojson }};
+          let selectedChoice = mode === "form" ? "Submitted" : "";
+          const form = document.getElementById("publicPollForm");
+          const yesWrap = document.getElementById("dynamicFieldsWrap");
+          const noWrap = document.getElementById("noOptionalWrap");
+          const submitBtn = document.getElementById("btnPublicSubmit");
+          const statusBox = document.getElementById("pfStatusBox");
+          const btnYes = document.getElementById("btnPickYes");
+          const btnNo = document.getElementById("btnPickNo");
+
+          function syncRequiredAttrs(enableYes) {
+            yesWrap.querySelectorAll("[data-req]").forEach((el) => {
+              el.required = enableYes && el.dataset.req === "1";
+            });
+          }
+
+          if (mode === "form") {
+            syncRequiredAttrs(true);
+          }
+
+          btnYes?.addEventListener("click", () => {
+            selectedChoice = "Yes";
+            btnYes.classList.add("active-yes");
+            btnNo?.classList.remove("active-no");
+            yesWrap.hidden = false;
+            noWrap.hidden = true;
+            syncRequiredAttrs(true);
+            submitBtn.disabled = false;
+          });
+
+          btnNo?.addEventListener("click", () => {
+            selectedChoice = "No";
+            btnNo.classList.add("active-no");
+            btnYes?.classList.remove("active-yes");
+            yesWrap.hidden = true;
+            noWrap.hidden = false;
+            syncRequiredAttrs(false);
+            submitBtn.disabled = false;
+          });
+
+          form.addEventListener("submit", async (ev) => {
+            ev.preventDefault();
+            if (mode === "poll" && !selectedChoice) return;
+            statusBox.hidden = true;
+            submitBtn.disabled = true;
+            submitBtn.textContent = "Submitting...";
+
+            const answers = {};
+            if (selectedChoice === "No") {
+              answers.email = (document.getElementById("pfNoEmail")?.value || "").trim();
+              answers.note = (document.getElementById("pfNoNote")?.value || "").trim();
+            } else {
+              yesWrap.querySelectorAll("[name]").forEach((el) => {
+                answers[el.name] = (el.value || "").trim();
+              });
+            }
+
+            try {
+              const res = await fetch(`/api/public/poll/${encodeURIComponent(token)}/submit`, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ choice: selectedChoice, answers }),
+              });
+              const data = await res.json();
+              if (!res.ok) {
+                statusBox.className = "pf-alert error";
+                statusBox.textContent = data.error || "Could not submit your response.";
+                statusBox.hidden = false;
+                submitBtn.disabled = false;
+                submitBtn.textContent = "Submit Response";
+                return;
+              }
+              form.hidden = true;
+              statusBox.className = "pf-alert ok";
+              statusBox.textContent = "Thank you! Your response has been recorded by the HackerRank Campus Crew team.";
+              statusBox.hidden = false;
+            } catch (err) {
+              statusBox.className = "pf-alert error";
+              statusBox.textContent = "Network error — please try again.";
+              statusBox.hidden = false;
+              submitBtn.disabled = false;
+              submitBtn.textContent = "Submit Response";
+            }
+          });
+        })();
+      </script>
+    {% endif %}
+  </div>
+</body>
+</html>

@@ -3,12 +3,19 @@
   const esc = (v) => (S().escapeHtml ? S().escapeHtml(v) : String(v || ""));
 
   let categories = [];
+  let topicPresets = [];
   let newsletters = [];
-  let activeCategory = "general";
+  let pollsList = [];
+  let defaultPollFields = [];
+  let activeCategory = "formal";
   let annMode = "simple"; // "simple" | "bulk"
   let nlMode = "simple";  // "simple" | "bulk"
-  let annRows = [{ name: "", email: "" }];
+  let annRows = [{ name: "", email: "", university: "" }];
   let nlRows = [{ name: "", email: "" }];
+
+  let pollBuilderFields = [];
+  let formBuilderFields = [];
+  let savedEmailTemplates = [];
 
   const isEmail = (v) => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test((v || "").trim());
 
@@ -16,52 +23,61 @@
     return S().collectSmtpForm ? S().collectSmtpForm(false) : {};
   }
 
-  function renderRecipientTable(tbodyId, statsId, rowsRef) {
+  function setAnnSubtab(key) {
+    document.querySelectorAll("[data-ann-subtab]").forEach((b) => {
+      b.classList.toggle("active", b.dataset.annSubtab === key);
+    });
+    document.querySelectorAll("[data-ann-subpanel]").forEach((p) => {
+      p.hidden = p.dataset.annSubpanel !== key;
+    });
+    if (key === "responses") {
+      loadPollResponses();
+    }
+  }
+
+  // -------------------------------------------------------------------------
+  // 2-col (Newsletter) & 3-col (Announcement + University) Recipient Grid
+  // -------------------------------------------------------------------------
+  function renderRecipientTable(tbodyId, statsId, rowsRef, withUniversity = false) {
     const tbody = document.getElementById(tbodyId);
     const stats = document.getElementById(statsId);
     if (!tbody) return;
-    if (!rowsRef.length) rowsRef.push({ name: "", email: "" });
+    if (!rowsRef.length) {
+      rowsRef.push(withUniversity ? { name: "", email: "", university: "" } : { name: "", email: "" });
+    }
 
     tbody.innerHTML = "";
-    let validCount = 0;
-    const seen = new Set();
-    let dupCount = 0;
-    let invalidCount = 0;
-
     rowsRef.forEach((row, idx) => {
       const tr = document.createElement("tr");
-      tr.innerHTML = `
-        <td><input type="text" class="js-r-name" value="${esc(row.name || "")}" placeholder="Name *" /></td>
-        <td><input type="email" class="js-r-email" value="${esc(row.email || "")}" placeholder="Email ID *" /></td>
-        <td style="text-align:center;"><button type="button" class="btn btn-ghost btn-sm js-r-del" title="Remove">✕</button></td>
-      `;
+      tr.innerHTML = withUniversity
+        ? `
+          <td><input type="text" class="js-r-name" value="${esc(row.name || "")}" placeholder="Name *" /></td>
+          <td><input type="email" class="js-r-email" value="${esc(row.email || "")}" placeholder="Email ID *" /></td>
+          <td><input type="text" class="js-r-univ" value="${esc(row.university || "")}" placeholder="University Name" /></td>
+          <td style="text-align:center;"><button type="button" class="btn btn-ghost btn-sm js-r-del" title="Remove">✕</button></td>
+        `
+        : `
+          <td><input type="text" class="js-r-name" value="${esc(row.name || "")}" placeholder="Name *" /></td>
+          <td><input type="email" class="js-r-email" value="${esc(row.email || "")}" placeholder="Email ID *" /></td>
+          <td style="text-align:center;"><button type="button" class="btn btn-ghost btn-sm js-r-del" title="Remove">✕</button></td>
+        `;
       const nameInp = tr.querySelector(".js-r-name");
       const emailInp = tr.querySelector(".js-r-email");
-      const refreshCounts = () => {
+      const univInp = tr.querySelector(".js-r-univ");
+      const syncRow = () => {
         row.name = nameInp.value;
         row.email = emailInp.value;
+        if (univInp) row.university = univInp.value;
         updateStats();
       };
-      nameInp.addEventListener("input", refreshCounts);
-      emailInp.addEventListener("input", refreshCounts);
+      nameInp.addEventListener("input", syncRow);
+      emailInp.addEventListener("input", syncRow);
+      univInp?.addEventListener("input", syncRow);
       tr.querySelector(".js-r-del").addEventListener("click", () => {
         rowsRef.splice(idx, 1);
-        renderRecipientTable(tbodyId, statsId, rowsRef);
+        renderRecipientTable(tbodyId, statsId, rowsRef, withUniversity);
       });
       tbody.appendChild(tr);
-
-      const n = (row.name || "").trim();
-      const e = (row.email || "").trim().toLowerCase();
-      if (n || e) {
-        if (!n || !isEmail(e)) {
-          invalidCount += 1;
-        } else if (seen.has(e)) {
-          dupCount += 1;
-        } else {
-          seen.add(e);
-          validCount += 1;
-        }
-      }
     });
 
     function updateStats() {
@@ -78,10 +94,7 @@
       });
       stats.textContent = `${v} valid recipients` + (d ? ` · ${d} duplicates ignored` : "") + (inv ? ` · ${inv} incomplete/invalid` : "");
     }
-
-    if (stats) {
-      stats.textContent = `${validCount} valid recipients` + (dupCount ? ` · ${dupCount} duplicates ignored` : "") + (invalidCount ? ` · ${invalidCount} incomplete/invalid` : "");
-    }
+    updateStats();
   }
 
   function cleanValidRecipients(rowsRef) {
@@ -90,14 +103,15 @@
     rowsRef.forEach((r) => {
       const name = (r.name || "").replace(/\s+/g, " ").trim();
       const email = (r.email || "").trim().toLowerCase();
+      const university = (r.university || "").replace(/\s+/g, " ").trim();
       if (!name || !isEmail(email) || seen.has(email)) return;
       seen.add(email);
-      out.push({ name, email });
+      out.push({ name, email, university });
     });
     return out;
   }
 
-  async function importRecipientText(rawText, rowsRef, tbodyId, statsId) {
+  async function importRecipientText(rawText, rowsRef, tbodyId, statsId, withUniversity = false) {
     if (!(rawText || "").trim()) return;
     const res = await fetch("/api/announcements/parse-recipients", {
       method: "POST",
@@ -109,14 +123,17 @@
       S().showToast(data.error || "Could not parse pasted rows");
       return;
     }
-    const nonEmptyExisting = rowsRef.filter((r) => (r.name || "").trim() || (r.email || "").trim());
-    const merged = [...nonEmptyExisting, ...(data.rows || [])];
-    rowsRef.splice(0, rowsRef.length, ...(merged.length ? merged : [{ name: "", email: "" }]));
-    renderRecipientTable(tbodyId, statsId, rowsRef);
-    S().showToast(`Added ${(data.rows || []).length} recipients (Name & Email ID)`);
+    const existing = rowsRef.filter((r) => (r.name || "").trim() || (r.email || "").trim());
+    const incoming = (data.rows || []).map((r) =>
+      withUniversity ? { name: r.name, email: r.email, university: r.university || "" } : { name: r.name, email: r.email }
+    );
+    const merged = [...existing, ...incoming];
+    rowsRef.splice(0, rowsRef.length, ...(merged.length ? merged : [withUniversity ? { name: "", email: "", university: "" } : { name: "", email: "" }]));
+    renderRecipientTable(tbodyId, statsId, rowsRef, withUniversity);
+    S().showToast(`Added ${incoming.length} recipients`);
   }
 
-  async function importRecipientFile(file, rowsRef, tbodyId, statsId) {
+  async function importRecipientFile(file, rowsRef, tbodyId, statsId, withUniversity = false) {
     if (!file) return;
     const fd = new FormData();
     fd.append("file", file);
@@ -126,29 +143,37 @@
       S().showToast(data.error || "Failed to parse file");
       return;
     }
-    const nonEmptyExisting = rowsRef.filter((r) => (r.name || "").trim() || (r.email || "").trim());
-    const merged = [...nonEmptyExisting, ...(data.rows || [])];
-    rowsRef.splice(0, rowsRef.length, ...(merged.length ? merged : [{ name: "", email: "" }]));
-    renderRecipientTable(tbodyId, statsId, rowsRef);
+    const existing = rowsRef.filter((r) => (r.name || "").trim() || (r.email || "").trim());
+    const incoming = (data.rows || []).map((r) =>
+      withUniversity ? { name: r.name, email: r.email, university: r.university || "" } : { name: r.name, email: r.email }
+    );
+    const merged = [...existing, ...incoming];
+    rowsRef.splice(0, rowsRef.length, ...(merged.length ? merged : [withUniversity ? { name: "", email: "", university: "" } : { name: "", email: "" }]));
+    renderRecipientTable(tbodyId, statsId, rowsRef, withUniversity);
     const skipped = (data.duplicates_skipped || 0) + (data.invalid_rows || []).length;
-    S().showToast(`Loaded ${(data.rows || []).length} valid rows` + (skipped ? ` (${skipped} skipped)` : ""));
+    S().showToast(`Loaded ${incoming.length} valid rows` + (skipped ? ` (${skipped} skipped)` : ""));
   }
 
+  // -------------------------------------------------------------------------
+  // Categories (Formal / Test) + Topic Copy Presets + Preview + Markdown
+  // -------------------------------------------------------------------------
   function applyCategoryPreset(catKey, forceFill = false) {
-    activeCategory = catKey;
+    activeCategory = catKey === "test" ? "test" : "formal";
     document.querySelectorAll("[data-ann-cat]").forEach((btn) => {
-      btn.classList.toggle("active", btn.dataset.annCat === catKey);
+      btn.classList.toggle("active", btn.dataset.annCat === activeCategory);
     });
-    const cat = categories.find((c) => c.key === catKey);
+    const cat = categories.find((c) => c.key === activeCategory) || {
+      badge: activeCategory === "test" ? "TEST ANNOUNCEMENT" : "FORMAL ANNOUNCEMENT",
+      default_subject: "",
+      default_body: "",
+    };
     const badgeEl = document.getElementById("annCatBadgeReadout");
-    if (badgeEl && cat) badgeEl.textContent = cat.badge;
+    if (badgeEl) badgeEl.textContent = cat.badge;
 
     const subjEl = document.getElementById("annSubjectInput");
     const bodyEl = document.getElementById("annBodyInput");
-    if (cat) {
-      if (forceFill || !(subjEl?.value || "").trim()) subjEl.value = cat.default_subject;
-      if (forceFill || !(bodyEl?.value || "").trim()) bodyEl.value = cat.default_body;
-    }
+    if (forceFill || !(subjEl?.value || "").trim()) subjEl.value = cat.default_subject || "";
+    if (forceFill || !(bodyEl?.value || "").trim()) bodyEl.value = cat.default_body || "";
     refreshAnnouncementPreview();
   }
 
@@ -162,10 +187,13 @@
         mode: "announcement",
         category: activeCategory,
         sample_name: (document.getElementById("annSimpleName")?.value || "").trim() || "Aarav Sharma",
+        sample_university: (document.getElementById("annSimpleUniversity")?.value || "").trim() || "ITM SLS Baroda University",
+        greeting_tpl: document.getElementById("annGreetingInput")?.value || "",
         subject: document.getElementById("annSubjectInput")?.value || "",
         body: document.getElementById("annBodyInput")?.value || "",
         action_label: document.getElementById("annActionLabel")?.value || "",
         action_url: document.getElementById("annActionUrl")?.value || "",
+        include_logo: Boolean(document.getElementById("annIncludeLogoCheck")?.checked),
       }),
     });
     if (!res.ok) return;
@@ -216,6 +244,9 @@
     ta.dispatchEvent(new Event("input", { bubbles: true }));
   }
 
+  // -------------------------------------------------------------------------
+  // Newsletter 20+ MB Chunked / Signed Upload
+  // -------------------------------------------------------------------------
   function populateNewsletterSelect(selectSlug = "") {
     const sel = document.getElementById("nlAssetSelect");
     const meta = document.getElementById("nlAssetMeta");
@@ -312,11 +343,7 @@
       const initRes = await fetch("/api/announcements/newsletter/upload-init", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          filename: file.name,
-          size_bytes: file.size,
-          content_type: file.type || "",
-        }),
+        body: JSON.stringify({ filename: file.name, size_bytes: file.size, content_type: file.type || "" }),
       });
       const initData = await initRes.json();
       if (!initRes.ok) throw new Error(initData.error || "Upload init failed");
@@ -341,7 +368,6 @@
           if (!compRes.ok) throw new Error(compData.error || "Finalize failed");
           savedAsset = compData.asset;
         } catch (putErr) {
-          // Automatic chunked fallback if direct browser PUT is blocked
           const fallbackRes = await fetch("/api/announcements/newsletter/upload-init", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
@@ -370,9 +396,206 @@
     }
   }
 
-  async function dispatchBatched({ mode, category, subject, body, actionLabel, actionUrl, cc, ccCampusCrew, newsletterSlug, attachFile, recipients, btn, wrapId, barId, txtId, logId }) {
+  // -------------------------------------------------------------------------
+  // Typed Fields Builder (Tab 1 Poll-Based + Tab 2 Response Form-Based)
+  // -------------------------------------------------------------------------
+  function renderFieldSchemaBuilder(containerId, fieldsArr) {
+    const el = document.getElementById(containerId);
+    if (!el) return;
+    el.innerHTML = "";
+    fieldsArr.forEach((f, idx) => {
+      const row = document.createElement("div");
+      row.className = "poll-field-row";
+      row.innerHTML = `
+        <input type="text" class="js-f-label" value="${esc(f.label || "")}" placeholder="Attribute Name *" />
+        <select class="js-f-type">
+          <option value="string" ${f.type === "string" ? "selected" : ""}>String (Text)</option>
+          <option value="phone" ${f.type === "phone" ? "selected" : ""}>Phone No</option>
+          <option value="number" ${f.type === "number" ? "selected" : ""}>Number</option>
+          <option value="email" ${f.type === "email" ? "selected" : ""}>Email ID</option>
+          <option value="url" ${f.type === "url" ? "selected" : ""}>URL / Link</option>
+          <option value="date" ${f.type === "date" ? "selected" : ""}>Date</option>
+          <option value="select" ${f.type === "select" ? "selected" : ""}>Dropdown</option>
+          <option value="textarea" ${f.type === "textarea" ? "selected" : ""}>Paragraph</option>
+        </select>
+        <input type="text" class="js-f-opts" value="${esc(f.options || "")}" placeholder="Options (comma-sep)" ${f.type === "select" ? "" : "hidden"} />
+        <label style="font-size:11px;color:#cbd5e1;display:flex;align-items:center;gap:4px;">
+          <input type="checkbox" class="js-f-req" ${f.required !== false ? "checked" : ""} /> Req
+        </label>
+        <button type="button" class="btn btn-ghost btn-sm js-f-del" title="Remove">✕</button>
+      `;
+      row.querySelector(".js-f-label").addEventListener("input", (e) => { f.label = e.target.value; });
+      const optsInp = row.querySelector(".js-f-opts");
+      row.querySelector(".js-f-type").addEventListener("change", (e) => {
+        f.type = e.target.value;
+        optsInp.hidden = f.type !== "select";
+      });
+      optsInp.addEventListener("input", (e) => { f.options = e.target.value; });
+      row.querySelector(".js-f-req").addEventListener("change", (e) => { f.required = e.target.checked; });
+      row.querySelector(".js-f-del").addEventListener("click", () => {
+        if (fieldsArr.length <= 1) {
+          S().showToast("Keep at least one response field.");
+          return;
+        }
+        fieldsArr.splice(idx, 1);
+        renderFieldSchemaBuilder(containerId, fieldsArr);
+      });
+      el.appendChild(row);
+    });
+  }
+
+  async function refreshPollsMetadata(selectTok = "") {
+    try {
+      const res = await fetch("/api/polls");
+      if (!res.ok) return;
+      const data = await res.json();
+      pollsList = data.polls || [];
+      defaultPollFields = data.default_fields || [];
+
+      const pollSel = document.getElementById("pollExistingSelect");
+      const formSel = document.getElementById("formExistingSelect");
+      const respSel = document.getElementById("respPollSelect");
+
+      if (pollSel) {
+        const cur = selectTok || pollSel.value;
+        const onlyPolls = pollsList.filter((p) => p.mode === "poll");
+        pollSel.innerHTML = '<option value="">-- Create New Poll or Edit Existing --</option>' +
+          onlyPolls.map((p) => `<option value="${esc(p.token)}">${esc(p.title)} (${p.total_responses || 0} resp)</option>`).join("");
+        if (cur && onlyPolls.some((p) => p.token === cur)) pollSel.value = cur;
+      }
+      if (formSel) {
+        const cur = selectTok || formSel.value;
+        const onlyForms = pollsList.filter((p) => p.mode === "form");
+        formSel.innerHTML = '<option value="">-- Create New Form or Edit Existing --</option>' +
+          onlyForms.map((p) => `<option value="${esc(p.token)}">${esc(p.title)} (${p.total_responses || 0} resp)</option>`).join("");
+        if (cur && onlyForms.some((p) => p.token === cur)) formSel.value = cur;
+      }
+      if (respSel) {
+        const cur = selectTok || respSel.value;
+        respSel.innerHTML = '<option value="">-- Select Poll or Response Form --</option>' +
+          pollsList.map((p) => `<option value="${esc(p.token)}">[${p.mode === "form" ? "Form" : "Poll"}] ${esc(p.title)} (${p.pending_count || 0}/${p.batch_size || 20} pending)</option>`).join("");
+        if (cur && pollsList.some((p) => p.token === cur)) respSel.value = cur;
+        else if (!respSel.value && pollsList.length) respSel.value = pollsList[0].token;
+      }
+    } catch (_) {}
+  }
+
+  function loadPollIntoEditor(mode, token) {
+    const isForm = mode === "form";
+    const found = pollsList.find((p) => p.token === token);
+    const fieldsRef = isForm ? formBuilderFields : pollBuilderFields;
+    if (!found) {
+      document.getElementById(isForm ? "formTitleInput" : "pollTitleInput").value = "";
+      document.getElementById(isForm ? "formDescInput" : "pollDescInput").value = "";
+      document.getElementById(isForm ? "formNotifyEmailInput" : "pollNotifyEmailInput").value = "";
+      document.getElementById(isForm ? "formNotifyCcInput" : "pollNotifyCcInput").value = "";
+      document.getElementById(isForm ? "formBatchSizeInput" : "pollBatchSizeInput").value = "20";
+      document.getElementById(isForm ? "formUrlReadout" : "pollUrlReadout").textContent = "Fill details and click Save to generate public link.";
+      fieldsRef.splice(0, fieldsRef.length, ...defaultPollFields.map((f) => ({ ...f })));
+      renderFieldSchemaBuilder(isForm ? "formFieldsBuilder" : "pollFieldsBuilder", fieldsRef);
+      return;
+    }
+    document.getElementById(isForm ? "formTitleInput" : "pollTitleInput").value = found.title || "";
+    document.getElementById(isForm ? "formDescInput" : "pollDescInput").value = found.description || "";
+    if (!isForm) {
+      document.getElementById("pollYesLabelInput").value = found.yes_label || "Yes, Count Me In";
+      document.getElementById("pollNoLabelInput").value = found.no_label || "No, Not Right Now";
+    }
+    document.getElementById(isForm ? "formNotifyEmailInput" : "pollNotifyEmailInput").value = found.notify_email || "";
+    document.getElementById(isForm ? "formNotifyCcInput" : "pollNotifyCcInput").value = found.notify_cc || "";
+    document.getElementById(isForm ? "formBatchSizeInput" : "pollBatchSizeInput").value = String(found.batch_size || 20);
+    document.getElementById(isForm ? "formUrlReadout" : "pollUrlReadout").innerHTML =
+      `Public Link: <a href="${esc(found.public_url)}" target="_blank" rel="noopener" style="color:#86efac;">${esc(found.public_url)}</a> · Batch ${found.pending_count || 0}/${found.batch_size || 20} pending`;
+    fieldsRef.splice(0, fieldsRef.length, ...(found.fields_json || defaultPollFields).map((f) => ({ ...f })));
+    renderFieldSchemaBuilder(isForm ? "formFieldsBuilder" : "pollFieldsBuilder", fieldsRef);
+  }
+
+  async function savePollOrForm(mode) {
+    const isForm = mode === "form";
+    const tok = document.getElementById(isForm ? "formExistingSelect" : "pollExistingSelect")?.value || "";
+    const payload = {
+      token: tok,
+      mode,
+      title: document.getElementById(isForm ? "formTitleInput" : "pollTitleInput").value,
+      description: document.getElementById(isForm ? "formDescInput" : "pollDescInput").value,
+      notify_email: document.getElementById(isForm ? "formNotifyEmailInput" : "pollNotifyEmailInput").value,
+      notify_cc: document.getElementById(isForm ? "formNotifyCcInput" : "pollNotifyCcInput").value,
+      batch_size: parseInt(document.getElementById(isForm ? "formBatchSizeInput" : "pollBatchSizeInput").value || "20", 10),
+      fields: isForm ? formBuilderFields : pollBuilderFields,
+    };
+    if (!isForm) {
+      payload.yes_label = document.getElementById("pollYesLabelInput").value;
+      payload.no_label = document.getElementById("pollNoLabelInput").value;
+    }
+    const res = await fetch("/api/polls", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      S().showToast(data.error || "Could not save Poll/Form");
+      return null;
+    }
+    await refreshPollsMetadata(data.poll.token);
+    loadPollIntoEditor(mode, data.poll.token);
+    S().showToast(`Saved ${isForm ? "Response Form" : "Poll"}: ${data.poll.title}`);
+    return data.poll;
+  }
+
+  async function attachPollOrFormToEmail(mode) {
+    const saved = await savePollOrForm(mode);
+    if (!saved) return;
+    document.getElementById("annActionLabel").value = mode === "form" ? "Fill Response Form" : "Vote Yes / No Here";
+    document.getElementById("annActionUrl").value = saved.public_url;
+    setAnnSubtab("compose");
+    refreshAnnouncementPreview();
+    S().showToast("Link & Corner QR attached to Announcement Email!");
+  }
+
+  async function loadPollResponses() {
+    const tok = document.getElementById("respPollSelect")?.value;
+    const summaryEl = document.getElementById("respSummaryStrip");
+    const thead = document.getElementById("respTableHead");
+    const tbody = document.getElementById("respTableBody");
+    if (!tok) {
+      if (summaryEl) summaryEl.textContent = "Create or select a Poll / Response Form to inspect responses.";
+      if (thead) thead.innerHTML = "";
+      if (tbody) tbody.innerHTML = "";
+      return;
+    }
+    const res = await fetch(`/api/polls/${encodeURIComponent(tok)}/responses`);
+    const data = await res.json();
+    if (!res.ok) {
+      if (summaryEl) summaryEl.textContent = data.error || "Failed to load responses";
+      return;
+    }
+    const poll = data.poll;
+    const rows = data.responses || [];
+    const fields = poll.fields_json || [];
+    const errNote = poll.last_digest_error ? ` · Last email warning: ${poll.last_digest_error}` : "";
+    summaryEl.textContent = `Total: ${data.total} · Eligible: ${data.eligible_total} · Pending for next ${poll.batch_size || 20}-batch email: ${data.pending_for_batch}/${poll.batch_size || 20} · Last Batch Sent: #${poll.last_batch_no || 0}${errNote}`;
+
+    thead.innerHTML = `<tr><th>Choice</th>${fields.map((f) => `<th>${esc(f.label)}</th>`).join("")}<th>Batch</th><th>Time</th></tr>`;
+    tbody.innerHTML = rows.length
+      ? rows.map((r) => {
+          const ans = r.answers_json || {};
+          return `<tr>
+            <td><strong>${esc(r.choice)}</strong></td>
+            ${fields.map((f) => `<td>${esc(ans[f.key] || (f.key === "note" ? ans.note : "") || "-")}</td>`).join("")}
+            <td>${r.digest_batch_no ? `#${r.digest_batch_no}` : "Pending"}</td>
+            <td>${esc(r.created_at || "")}</td>
+          </tr>`;
+        }).join("")
+      : `<tr><td colspan="${fields.length + 3}" style="color:#94a3b8;padding:10px;">No submissions yet.</td></tr>`;
+  }
+
+  // -------------------------------------------------------------------------
+  // Dispatch + Saved Email Templates
+  // -------------------------------------------------------------------------
+  async function dispatchBatched({ mode, category, greetingTpl, subject, body, actionLabel, actionUrl, includeLogo, cc, ccCampusCrew, newsletterSlug, attachFile, recipients, btn, wrapId, barId, txtId, logId }) {
     if (!recipients.length) {
-      S().showToast("Add at least one valid recipient (Name & Email ID).");
+      S().showToast("Add at least one valid recipient.");
       return;
     }
     const wrap = document.getElementById(wrapId);
@@ -402,10 +625,12 @@
             mode,
             category,
             batch_id: batchId,
+            greeting_tpl: greetingTpl || "",
             subject,
             body,
             action_label: actionLabel || "",
             action_url: actionUrl || "",
+            include_logo: Boolean(includeLogo),
             cc: cc || "",
             cc_campus_crew: Boolean(ccCampusCrew),
             newsletter_slug: newsletterSlug || "",
@@ -464,18 +689,13 @@
     `).join("");
   }
 
-  let savedEmailTemplates = [];
-
   async function refreshScopeEmailTemplates(scope, selId, selectSlug = "") {
     try {
       const res = await fetch(`/api/email-templates?scope=${encodeURIComponent(scope)}`);
       if (!res.ok) return;
       const data = await res.json();
       const rows = data.templates || [];
-      savedEmailTemplates = [
-        ...savedEmailTemplates.filter((t) => t.scope !== scope),
-        ...rows,
-      ];
+      savedEmailTemplates = [...savedEmailTemplates.filter((t) => t.scope !== scope), ...rows];
       const sel = document.getElementById(selId);
       if (!sel) return;
       const prev = selectSlug || sel.value;
@@ -491,19 +711,18 @@
     const name = window.prompt("Enter a Name to save this Email Template:", suggested.startsWith("--") ? "" : suggested);
     if (!name || !name.trim()) return;
     const isAnn = scope === "announcement";
-    const payload = {
-      name: name.trim(),
-      scope,
-      category: isAnn ? activeCategory : "newsletter",
-      subject: document.getElementById(isAnn ? "annSubjectInput" : "nlSubjectInput").value,
-      body: document.getElementById(isAnn ? "annBodyInput" : "nlBodyInput").value,
-      cc: document.getElementById(isAnn ? "annCcInput" : "nlCcInput")?.value || "",
-      cc_campus_crew: Boolean(document.getElementById(isAnn ? "annCcCampusCrewCheck" : "nlCcCampusCrewCheck")?.checked),
-    };
     const res = await fetch("/api/email-templates", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload),
+      body: JSON.stringify({
+        name: name.trim(),
+        scope,
+        category: isAnn ? activeCategory : "newsletter",
+        subject: document.getElementById(isAnn ? "annSubjectInput" : "nlSubjectInput").value,
+        body: document.getElementById(isAnn ? "annBodyInput" : "nlBodyInput").value,
+        cc: document.getElementById(isAnn ? "annCcInput" : "nlCcInput")?.value || "",
+        cc_campus_crew: Boolean(document.getElementById(isAnn ? "annCcCampusCrewCheck" : "nlCcCampusCrewCheck")?.checked),
+      }),
     });
     const data = await res.json();
     if (!res.ok) {
@@ -545,15 +764,24 @@
       if (!res.ok) return;
       const data = await res.json();
       categories = data.categories || [];
+      topicPresets = data.topic_presets || [];
       newsletters = data.newsletters || [];
+      pollsList = data.polls || [];
+      defaultPollFields = data.default_poll_fields || [];
+
       if (tabKey === "announcements") {
         applyCategoryPreset(activeCategory, false);
-        renderRecipientTable("annRecipientsBody", "annBulkStats", annRows);
+        renderRecipientTable("annRecipientsBody", "annBulkStats", annRows, true);
         renderRecentLogs("annSendLogList", data.campaigns || [], "announcement");
         refreshScopeEmailTemplates("announcement", "annSavedEmailSelect");
+        await refreshPollsMetadata();
+        if (!pollBuilderFields.length) pollBuilderFields = defaultPollFields.map((f) => ({ ...f }));
+        if (!formBuilderFields.length) formBuilderFields = defaultPollFields.map((f) => ({ ...f }));
+        renderFieldSchemaBuilder("pollFieldsBuilder", pollBuilderFields);
+        renderFieldSchemaBuilder("formFieldsBuilder", formBuilderFields);
       } else if (tabKey === "newsletter") {
         populateNewsletterSelect();
-        renderRecipientTable("nlRecipientsBody", "nlBulkStats", nlRows);
+        renderRecipientTable("nlRecipientsBody", "nlBulkStats", nlRows, false);
         renderRecentLogs("nlSendLogList", data.campaigns || [], "newsletter");
         refreshScopeEmailTemplates("newsletter", "nlSavedEmailSelect");
       }
@@ -562,9 +790,10 @@
     } catch (_) {}
   }
 
-  // Event bindings (Standalone Top-Level Modals outside Enter Portal)
+  // Event bindings
   document.getElementById("btnOpenAnnouncementsModal")?.addEventListener("click", () => {
     S().openModal("announcementsModal");
+    setAnnSubtab("compose");
     if (S().withSectionSuspense) {
       S().withSectionSuspense(
         [{ el: document.getElementById("annSendLogList"), variant: "cards", count: 2 }],
@@ -589,8 +818,20 @@
     }
   });
 
+  document.querySelectorAll("[data-ann-subtab]").forEach((b) => {
+    b.addEventListener("click", () => setAnnSubtab(b.dataset.annSubtab));
+  });
+
   document.querySelectorAll("[data-ann-cat]").forEach((b) => {
     b.addEventListener("click", () => applyCategoryPreset(b.dataset.annCat, true));
+  });
+
+  document.getElementById("annTopicPresetSelect")?.addEventListener("change", (e) => {
+    const p = topicPresets.find((t) => t.key === e.target.value);
+    if (!p) return;
+    document.getElementById("annSubjectInput").value = activeCategory === "test" ? `[TEST] ${p.default_subject}` : p.default_subject;
+    document.getElementById("annBodyInput").value = p.default_body;
+    refreshAnnouncementPreview();
   });
 
   document.getElementById("btnAnnModeSimple")?.addEventListener("click", () => {
@@ -606,7 +847,7 @@
     document.getElementById("btnAnnModeSimple").classList.remove("active");
     document.getElementById("annSimpleBox").hidden = true;
     document.getElementById("annBulkBox").hidden = false;
-    renderRecipientTable("annRecipientsBody", "annBulkStats", annRows);
+    renderRecipientTable("annRecipientsBody", "annBulkStats", annRows, true);
   });
 
   document.getElementById("btnAnnLoadStored")?.addEventListener("click", async () => {
@@ -620,7 +861,7 @@
         S().showToast(data.error || "Could not load stored recipients");
         return;
       }
-      const loaded = (data.rows || []).map((r) => ({ name: r.name, email: r.email }));
+      const loaded = (data.rows || []).map((r) => ({ name: r.name, email: r.email, university: r.university || "" }));
       const existing = annRows.filter((r) => (r.name || "").trim() || (r.email || "").trim());
       const seen = new Set(existing.map((r) => (r.email || "").trim().toLowerCase()));
       const merged = [...existing];
@@ -630,8 +871,8 @@
           merged.push(r);
         }
       });
-      annRows.splice(0, annRows.length, ...(merged.length ? merged : [{ name: "", email: "" }]));
-      renderRecipientTable("annRecipientsBody", "annBulkStats", annRows);
+      annRows.splice(0, annRows.length, ...(merged.length ? merged : [{ name: "", email: "", university: "" }]));
+      renderRecipientTable("annRecipientsBody", "annBulkStats", annRows, true);
       S().showToast(`Loaded ${loaded.length} stored Campus Ambassadors / Crew members`);
     } finally {
       btn.disabled = false;
@@ -639,31 +880,23 @@
   });
 
   document.getElementById("btnAnnBulkAddRow")?.addEventListener("click", () => {
-    annRows.push({ name: "", email: "" });
-    renderRecipientTable("annRecipientsBody", "annBulkStats", annRows);
+    annRows.push({ name: "", email: "", university: "" });
+    renderRecipientTable("annRecipientsBody", "annBulkStats", annRows, true);
   });
   document.getElementById("btnAnnBulkClear")?.addEventListener("click", () => {
-    annRows = [{ name: "", email: "" }];
-    renderRecipientTable("annRecipientsBody", "annBulkStats", annRows);
+    annRows = [{ name: "", email: "", university: "" }];
+    renderRecipientTable("annRecipientsBody", "annBulkStats", annRows, true);
   });
   document.getElementById("btnAnnBulkApplyPaste")?.addEventListener("click", () => {
     const box = document.getElementById("annBulkPasteBox");
-    importRecipientText(box.value, annRows, "annRecipientsBody", "annBulkStats");
+    importRecipientText(box.value, annRows, "annRecipientsBody", "annBulkStats", true);
     box.value = "";
   });
   document.getElementById("annBulkFileInput")?.addEventListener("change", (ev) => {
     const file = ev.target.files && ev.target.files[0];
-    if (file) importRecipientFile(file, annRows, "annRecipientsBody", "annBulkStats");
+    if (file) importRecipientFile(file, annRows, "annRecipientsBody", "annBulkStats", true);
     ev.target.value = "";
   });
-  let previewDebounce = null;
-  ["annSubjectInput", "annBodyInput", "annActionLabel", "annActionUrl", "annSimpleName", "annCcInput"].forEach((id) => {
-    document.getElementById(id)?.addEventListener("input", () => {
-      clearTimeout(previewDebounce);
-      previewDebounce = setTimeout(refreshAnnouncementPreview, 250);
-    });
-  });
-  document.getElementById("annCcCampusCrewCheck")?.addEventListener("change", refreshAnnouncementPreview);
 
   document.querySelectorAll(".ann-md-toolbar .js-md-btn").forEach((btn) => {
     btn.addEventListener("click", () => {
@@ -672,32 +905,34 @@
     });
   });
 
-  document.getElementById("btnNlTogglePreview")?.addEventListener("click", () => {
-    const frame = document.getElementById("nlPreviewFrame");
-    const btn = document.getElementById("btnNlTogglePreview");
-    if (!frame) return;
-    frame.hidden = !frame.hidden;
-    if (btn) btn.textContent = frame.hidden ? "Preview Email" : "Hide Preview";
-    if (!frame.hidden) refreshNewsletterPreview();
+  let previewDebounce = null;
+  ["annSubjectInput", "annGreetingInput", "annBodyInput", "annActionLabel", "annActionUrl", "annSimpleName", "annSimpleUniversity", "annCcInput"].forEach((id) => {
+    document.getElementById(id)?.addEventListener("input", () => {
+      clearTimeout(previewDebounce);
+      previewDebounce = setTimeout(refreshAnnouncementPreview, 250);
+    });
   });
-
-  ["nlSubjectInput", "nlBodyInput", "nlSimpleName", "nlAssetSelect", "nlAttachFileCheck"].forEach((id) => {
-    document.getElementById(id)?.addEventListener("input", refreshNewsletterPreview);
-    document.getElementById(id)?.addEventListener("change", refreshNewsletterPreview);
-  });
-
+  document.getElementById("annCcCampusCrewCheck")?.addEventListener("change", refreshAnnouncementPreview);
+  document.getElementById("annIncludeLogoCheck")?.addEventListener("change", refreshAnnouncementPreview);
   document.getElementById("btnAnnPreview")?.addEventListener("click", refreshAnnouncementPreview);
+
   document.getElementById("btnAnnSend")?.addEventListener("click", () => {
     const recipients = annMode === "simple"
-      ? [{ name: document.getElementById("annSimpleName").value.trim(), email: document.getElementById("annSimpleEmail").value.trim().toLowerCase() }].filter((r) => r.name && isEmail(r.email))
+      ? [{
+          name: document.getElementById("annSimpleName").value.trim(),
+          email: document.getElementById("annSimpleEmail").value.trim().toLowerCase(),
+          university: (document.getElementById("annSimpleUniversity")?.value || "").trim(),
+        }].filter((r) => r.name && isEmail(r.email))
       : cleanValidRecipients(annRows);
     dispatchBatched({
       mode: "announcement",
       category: activeCategory,
+      greetingTpl: document.getElementById("annGreetingInput")?.value || "",
       subject: document.getElementById("annSubjectInput").value,
       body: document.getElementById("annBodyInput").value,
       actionLabel: document.getElementById("annActionLabel").value,
       actionUrl: document.getElementById("annActionUrl").value,
+      includeLogo: Boolean(document.getElementById("annIncludeLogoCheck")?.checked),
       cc: document.getElementById("annCcInput")?.value || "",
       ccCampusCrew: Boolean(document.getElementById("annCcCampusCrewCheck")?.checked),
       recipients,
@@ -709,7 +944,79 @@
     });
   });
 
+  // Poll & Form builder events
+  document.getElementById("pollExistingSelect")?.addEventListener("change", (e) => loadPollIntoEditor("poll", e.target.value));
+  document.getElementById("formExistingSelect")?.addEventListener("change", (e) => loadPollIntoEditor("form", e.target.value));
+  document.getElementById("btnNewPollDraft")?.addEventListener("click", () => {
+    document.getElementById("pollExistingSelect").value = "";
+    loadPollIntoEditor("poll", "");
+  });
+  document.getElementById("btnNewFormDraft")?.addEventListener("click", () => {
+    document.getElementById("formExistingSelect").value = "";
+    loadPollIntoEditor("form", "");
+  });
+  document.getElementById("btnAddPollField")?.addEventListener("click", () => {
+    pollBuilderFields.push({ key: `field_${pollBuilderFields.length + 1}`, label: "", type: "string", required: true, options: "" });
+    renderFieldSchemaBuilder("pollFieldsBuilder", pollBuilderFields);
+  });
+  document.getElementById("btnAddFormField")?.addEventListener("click", () => {
+    formBuilderFields.push({ key: `attr_${formBuilderFields.length + 1}`, label: "", type: "string", required: true, options: "" });
+    renderFieldSchemaBuilder("formFieldsBuilder", formBuilderFields);
+  });
+  document.getElementById("btnSavePoll")?.addEventListener("click", () => savePollOrForm("poll"));
+  document.getElementById("btnSaveForm")?.addEventListener("click", () => savePollOrForm("form"));
+  document.getElementById("btnUsePollInEmail")?.addEventListener("click", () => attachPollOrFormToEmail("poll"));
+  document.getElementById("btnUseFormInEmail")?.addEventListener("click", () => attachPollOrFormToEmail("form"));
+
+  async function handleDeletePollOrForm(mode) {
+    const selId = mode === "form" ? "formExistingSelect" : "pollExistingSelect";
+    const tok = document.getElementById(selId)?.value;
+    if (!tok || !window.confirm("Delete this Poll / Form and its collected responses?")) return;
+    const res = await fetch(`/api/polls/${encodeURIComponent(tok)}`, { method: "DELETE" });
+    if (res.ok) {
+      await refreshPollsMetadata("");
+      loadPollIntoEditor(mode, "");
+      S().showToast("Deleted cleanly");
+    }
+  }
+  document.getElementById("btnDeletePoll")?.addEventListener("click", () => handleDeletePollOrForm("poll"));
+  document.getElementById("btnDeleteForm")?.addEventListener("click", () => handleDeletePollOrForm("form"));
+
+  document.getElementById("respPollSelect")?.addEventListener("change", loadPollResponses);
+  document.getElementById("btnRefreshPollResponses")?.addEventListener("click", loadPollResponses);
+  document.getElementById("btnExportPollCsv")?.addEventListener("click", () => {
+    const tok = document.getElementById("respPollSelect")?.value;
+    if (tok) window.location.href = `/api/polls/${encodeURIComponent(tok)}/export.csv`;
+  });
+  document.getElementById("btnSendPollPendingNow")?.addEventListener("click", async () => {
+    const tok = document.getElementById("respPollSelect")?.value;
+    if (!tok) return;
+    const btn = document.getElementById("btnSendPollPendingNow");
+    btn.disabled = true;
+    try {
+      const res = await fetch(`/api/polls/${encodeURIComponent(tok)}/send-pending`, { method: "POST" });
+      const data = await res.json();
+      S().showToast(res.ok ? (data.message || "Digest sent") : (data.error || "Digest failed"));
+      loadPollResponses();
+    } finally {
+      btn.disabled = false;
+    }
+  });
+
   // Newsletter bindings (Simple Send & Bulk Send + 20+ MB File ONLY)
+  document.getElementById("btnNlTogglePreview")?.addEventListener("click", () => {
+    const frame = document.getElementById("nlPreviewFrame");
+    const btn = document.getElementById("btnNlTogglePreview");
+    if (!frame) return;
+    frame.hidden = !frame.hidden;
+    if (btn) btn.textContent = frame.hidden ? "Preview Email" : "Hide Preview";
+    if (!frame.hidden) refreshNewsletterPreview();
+  });
+  ["nlSubjectInput", "nlBodyInput", "nlSimpleName", "nlAssetSelect", "nlAttachFileCheck"].forEach((id) => {
+    document.getElementById(id)?.addEventListener("input", refreshNewsletterPreview);
+    document.getElementById(id)?.addEventListener("change", refreshNewsletterPreview);
+  });
+
   document.getElementById("btnNlModeSimple")?.addEventListener("click", () => {
     nlMode = "simple";
     document.getElementById("btnNlModeSimple").classList.add("active");
@@ -723,7 +1030,7 @@
     document.getElementById("btnNlModeSimple").classList.remove("active");
     document.getElementById("nlSimpleBox").hidden = true;
     document.getElementById("nlBulkBox").hidden = false;
-    renderRecipientTable("nlRecipientsBody", "nlBulkStats", nlRows);
+    renderRecipientTable("nlRecipientsBody", "nlBulkStats", nlRows, false);
   });
 
   document.getElementById("nlFileInput")?.addEventListener("change", (ev) => {
@@ -760,20 +1067,20 @@
 
   document.getElementById("btnNlBulkAddRow")?.addEventListener("click", () => {
     nlRows.push({ name: "", email: "" });
-    renderRecipientTable("nlRecipientsBody", "nlBulkStats", nlRows);
+    renderRecipientTable("nlRecipientsBody", "nlBulkStats", nlRows, false);
   });
   document.getElementById("btnNlBulkClear")?.addEventListener("click", () => {
     nlRows = [{ name: "", email: "" }];
-    renderRecipientTable("nlRecipientsBody", "nlBulkStats", nlRows);
+    renderRecipientTable("nlRecipientsBody", "nlBulkStats", nlRows, false);
   });
   document.getElementById("btnNlBulkApplyPaste")?.addEventListener("click", () => {
     const box = document.getElementById("nlBulkPasteBox");
-    importRecipientText(box.value, nlRows, "nlRecipientsBody", "nlBulkStats");
+    importRecipientText(box.value, nlRows, "nlRecipientsBody", "nlBulkStats", false);
     box.value = "";
   });
   document.getElementById("nlBulkFileInput")?.addEventListener("change", (ev) => {
     const file = ev.target.files && ev.target.files[0];
-    if (file) importRecipientFile(file, nlRows, "nlRecipientsBody", "nlBulkStats");
+    if (file) importRecipientFile(file, nlRows, "nlRecipientsBody", "nlBulkStats", false);
     ev.target.value = "";
   });
   document.getElementById("btnNlSend")?.addEventListener("click", () => {

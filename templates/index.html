@@ -1163,120 +1163,251 @@
     </div>
   </div>
 
-  <!-- Standalone Modal 1: Announcement via Email (5 Categories + Simple / Bulk Name & Email ID) -->
+  <!-- Standalone Modal 1: Announcement v2 (Formal/Test + Poll-Based + Typed Response Form + 20-20 Responses) -->
   <div id="announcementsModal" class="modal-backdrop gov-hub-backdrop" hidden>
     <div class="modal db-vault-card gov-hub-modal">
       <div class="modal-header">
-        <div>
-          <h2>Announcement via Email — 5 Categories</h2>
-          <p>Select 1 of 5 official categories and send via Simple Send or Bulk Upload (Name &amp; Email ID only).</p>
+        <div style="display:flex;align-items:center;gap:12px;">
+          <img src="{{ url_for('static', filename='img/hackerrank-h-icon.png', v=asset_v|default(1)) }}" alt="HackerRank H" style="width:36px;height:36px;border-radius:8px;border:1px solid rgba(0,234,100,0.35);" />
+          <div>
+            <h2 style="display:flex;align-items:center;gap:8px;">
+              <span>HackerRank</span><span class="hr-green-box" aria-hidden="true" style="width:8px;height:13px;"></span>
+              <span>Announcement Hub v2</span>
+            </h2>
+            <p>Formal &amp; Test Announcements, Poll-Based Signups, Custom Typed Response Forms &amp; 20-20 Digest Reports.</p>
+          </div>
         </div>
         <button type="button" class="modal-close" data-close="announcementsModal" aria-label="Close modal">✕</button>
       </div>
       <div class="modal-body db-vault-body">
-        <div class="ann-cat-bar" id="annCategoryBar" role="tablist" aria-label="5 Announcement Categories">
-          <button type="button" class="ann-cat-pill active" data-ann-cat="general">📢 1. General Announcement</button>
-          <button type="button" class="ann-cat-pill" data-ann-cat="event">🚀 2. Event &amp; Workshop Drive</button>
-          <button type="button" class="ann-cat-pill" data-ann-cat="deadline">⏰ 3. Deadline / Urgent Reminder</button>
-          <button type="button" class="ann-cat-pill" data-ann-cat="policy">📋 4. Policy &amp; Governance Update</button>
-          <button type="button" class="ann-cat-pill" data-ann-cat="recognition">🏆 5. Recognition &amp; Results</button>
+        <div class="gov-tabs" id="annMainTabs" style="margin-bottom:12px;">
+          <button type="button" class="data-tab-btn active" data-ann-subtab="compose">Announcements &amp; Bulk</button>
+          <button type="button" class="data-tab-btn" data-ann-subtab="poll">1. Poll-Based (Yes/No)</button>
+          <button type="button" class="data-tab-btn" data-ann-subtab="form">2. Response Form Builder</button>
+          <button type="button" class="data-tab-btn" data-ann-subtab="responses">Poll / Form Responses (20-20)</button>
         </div>
-        <div class="db-portal-split">
-          <div class="db-subpanel">
-            <div class="db-subpanel-head">
-              <strong>Announcement Composer</strong>
-              <div class="ann-mode-switch">
-                <button type="button" class="data-tab-btn active" id="btnAnnModeSimple">Simple Send</button>
-                <button type="button" class="data-tab-btn" id="btnAnnModeBulk">Bulk Upload (Name &amp; Email)</button>
-              </div>
-            </div>
-            <div class="field-grid">
-              <input type="text" id="annSubjectInput" placeholder="Announcement Subject ({% raw %}{{name}}{% endraw %} supported)" />
-              <div class="ann-md-toolbar" data-md-target="annBodyInput">
-                <button type="button" class="btn btn-secondary btn-sm js-md-btn" data-md="bold" title="Bold (**text**)"><strong>B</strong></button>
-                <button type="button" class="btn btn-secondary btn-sm js-md-btn" data-md="italic" title="Italic (*text*)"><em>I</em></button>
-                <button type="button" class="btn btn-secondary btn-sm js-md-btn" data-md="link" title="Link ([text](url))">Link</button>
-                <button type="button" class="btn btn-secondary btn-sm js-md-btn" data-md="list" title="Bullet list (- item)">• List</button>
-                <span class="empty-hint" style="font-size:11px;margin-left:auto;">Markdown + Corner QR</span>
-              </div>
-              <textarea id="annBodyInput" rows="5" placeholder="Write message using **Bold**, *Italic*, [Link](https://...) ({% raw %}{{name}}{% endraw %} supported)"></textarea>
-              <div style="display:grid;grid-template-columns:1fr 1.4fr;gap:8px;">
-                <input type="text" id="annActionLabel" placeholder="Optional Link Label (e.g., Register Now)" />
-                <input type="url" id="annActionUrl" placeholder="Optional Action URL (https://...)" />
-              </div>
-              <input type="text" id="annCcInput" placeholder="CC Emails (optional, comma-separated)" />
-              <label class="checkbox-inline" style="color:#cbd5e1;font-size:12px;">
-                <input type="checkbox" id="annCcCampusCrewCheck" />
-                Include CC to HackerRank Campus Crew (campuscrew@hackerrank.com)
-              </label>
-              <div style="display:flex;gap:6px;align-items:center;">
-                <select id="annSavedEmailSelect" style="flex:1;">
-                  <option value="">-- Load Saved Announcement Template --</option>
-                </select>
-                <button type="button" class="btn btn-secondary btn-sm" id="btnSaveAnnEmailTpl">Save Template</button>
-                <button type="button" class="btn btn-ghost btn-sm" id="btnDeleteAnnEmailTpl">Del</button>
-              </div>
-            </div>
 
-            <div id="annSimpleBox" class="field-grid" style="margin-top:10px;">
-              <div style="display:grid;grid-template-columns:1fr 1.3fr;gap:8px;">
-                <input type="text" id="annSimpleName" placeholder="Recipient Name *" />
-                <input type="email" id="annSimpleEmail" placeholder="Recipient Email ID *" />
-              </div>
-            </div>
-
-            <div id="annBulkBox" style="margin-top:10px;" hidden>
-              <div class="ann-bulk-bar">
-                <select id="annStoredGroupSelect" style="flex:1;min-width:170px;">
-                  <option value="all">Stored Campus Ambassadors + Campus Crew</option>
-                  <option value="ambassadors">Stored Campus Ambassadors Only</option>
-                  <option value="crew">New / Active Campus Crew Only</option>
-                </select>
-                <button type="button" class="btn btn-primary btn-sm" id="btnAnnLoadStored">Load Stored Recipients</button>
-              </div>
-              <div class="ann-bulk-bar">
-                <span class="empty-hint" style="font-size:11.5px;">Fields: <strong>Name</strong> &amp; <strong>Email ID</strong> only</span>
-                <div style="display:flex;gap:6px;flex-wrap:wrap;">
-                  <label class="btn btn-secondary btn-sm file-upload-btn">
-                    Upload CSV / Excel (.xlsx)
-                    <input id="annBulkFileInput" type="file" accept=".csv,.tsv,.txt,.xlsx" hidden />
-                  </label>
-                  <button type="button" class="btn btn-secondary btn-sm" id="btnAnnBulkAddRow">+ Row</button>
-                  <button type="button" class="btn btn-ghost btn-sm" id="btnAnnBulkClear">Clear</button>
-                </div>
-              </div>
-              <div style="display:flex;gap:6px;margin-bottom:8px;">
-                <textarea id="annBulkPasteBox" rows="2" placeholder="Paste 2 columns from Excel/Sheets: Name [Tab] Email ID" style="flex:1;"></textarea>
-                <button type="button" class="btn btn-secondary btn-sm" id="btnAnnBulkApplyPaste">Add Rows</button>
-              </div>
-              <div class="ann-mini-table-wrap">
-                <table class="ann-mini-table">
-                  <thead>
-                    <tr><th>Name *</th><th>Email ID *</th><th style="width:46px;">Del</th></tr>
-                  </thead>
-                  <tbody id="annRecipientsBody"></tbody>
-                </table>
-              </div>
-              <div id="annBulkStats" class="empty-hint" style="margin-top:5px;">0 valid recipients</div>
-            </div>
-
-            <div style="display:flex;gap:8px;align-items:center;margin-top:12px;flex-wrap:wrap;">
-              <button type="button" class="btn btn-secondary btn-sm" id="btnAnnPreview">Refresh Preview</button>
-              <button type="button" class="btn btn-primary" id="btnAnnSend" style="flex:1;">Send Announcement Email</button>
-            </div>
-            <div id="annProgressWrap" class="ann-progress-wrap" hidden>
-              <div class="ann-progress-track"><div id="annProgressBar" class="ann-progress-fill" style="width:0%;"></div></div>
-              <div id="annProgressText" class="empty-hint" style="margin-top:4px;"></div>
-            </div>
+        <!-- Subtab A: Announcements (Formal & Test Categories + Name/Email/University + Greeting + Markdown/QR) -->
+        <div data-ann-subpanel="compose">
+          <div class="ann-cat-bar" id="annCategoryBar" role="tablist" aria-label="Announcement Categories" style="align-items:center;">
+            <button type="button" class="ann-cat-pill active" data-ann-cat="formal">Formal Announcement</button>
+            <button type="button" class="ann-cat-pill" data-ann-cat="test">Test Announcement</button>
+            <select id="annTopicPresetSelect" style="width:auto;min-width:190px;padding:5px 10px;font-size:12px;margin-left:auto;">
+              <option value="">-- Load Topic Copy Preset --</option>
+              <option value="general">General Notice</option>
+              <option value="event">Event &amp; Workshop Drive</option>
+              <option value="deadline">Deadline / Submission Reminder</option>
+              <option value="policy">Policy &amp; Guidelines</option>
+              <option value="recognition">Recognition &amp; Results</option>
+            </select>
           </div>
 
-          <div class="db-subpanel">
-            <div class="db-subpanel-head">
-              <strong>Live Preview (Markdown · Corner QR + Fallback Link)</strong>
-              <span id="annCatBadgeReadout" class="notif-item-pill">GENERAL ANNOUNCEMENT</span>
+          <div class="db-portal-split">
+            <div class="db-subpanel">
+              <div class="db-subpanel-head">
+                <strong>Announcement Composer</strong>
+                <div class="ann-mode-switch">
+                  <button type="button" class="data-tab-btn active" id="btnAnnModeSimple">Simple Send</button>
+                  <button type="button" class="data-tab-btn" id="btnAnnModeBulk">Bulk Upload (3 Fields)</button>
+                </div>
+              </div>
+              <div class="field-grid">
+                <input type="text" id="annSubjectInput" placeholder="Announcement Subject ({% raw %}{{name}}{% endraw %}, {% raw %}{{university}}{% endraw %} supported)" />
+                <input type="text" id="annGreetingInput" value="{% raw %}Hello {{name}}, greetings from {{university}}!{% endraw %}" placeholder="Greeting Format: &lt;Content&gt; {% raw %}{{name}}{% endraw %} &lt;Content&gt; {% raw %}{{university}}{% endraw %}" title="Opening greeting line using {{name}} and {{university}}" />
+                <div class="ann-md-toolbar" data-md-target="annBodyInput">
+                  <button type="button" class="btn btn-secondary btn-sm js-md-btn" data-md="bold" title="Bold (**text**)"><strong>B</strong></button>
+                  <button type="button" class="btn btn-secondary btn-sm js-md-btn" data-md="italic" title="Italic (*text*)"><em>I</em></button>
+                  <button type="button" class="btn btn-secondary btn-sm js-md-btn" data-md="link" title="Link ([text](url))">Link</button>
+                  <button type="button" class="btn btn-secondary btn-sm js-md-btn" data-md="list" title="Bullet list (- item)">• List</button>
+                  <span class="empty-hint" style="font-size:11px;margin-left:auto;">Markdown + Corner QR</span>
+                </div>
+                <textarea id="annBodyInput" rows="4" placeholder="Write message using **Bold**, *Italic*, [Link](https://...) ({% raw %}{{name}}{% endraw %}, {% raw %}{{university}}{% endraw %} supported)"></textarea>
+                <div style="display:grid;grid-template-columns:1fr 1.4fr;gap:8px;">
+                  <input type="text" id="annActionLabel" placeholder="Optional Link / Poll Label" />
+                  <input type="url" id="annActionUrl" placeholder="Optional Action / Poll / Form URL (https://...)" />
+                </div>
+                <input type="text" id="annCcInput" placeholder="CC Emails (optional, comma-separated)" />
+                <div style="display:flex;gap:14px;flex-wrap:wrap;">
+                  <label class="checkbox-inline" style="color:#cbd5e1;font-size:12px;">
+                    <input type="checkbox" id="annCcCampusCrewCheck" />
+                    CC campuscrew@hackerrank.com
+                  </label>
+                  <label class="checkbox-inline" style="color:#cbd5e1;font-size:12px;">
+                    <input type="checkbox" id="annIncludeLogoCheck" checked />
+                    Include HackerRank Logo
+                  </label>
+                </div>
+                <div style="display:flex;gap:6px;align-items:center;">
+                  <select id="annSavedEmailSelect" style="flex:1;">
+                    <option value="">-- Load Saved Announcement Template --</option>
+                  </select>
+                  <button type="button" class="btn btn-secondary btn-sm" id="btnSaveAnnEmailTpl">Save Template</button>
+                  <button type="button" class="btn btn-ghost btn-sm" id="btnDeleteAnnEmailTpl">Del</button>
+                </div>
+              </div>
+
+              <div id="annSimpleBox" class="field-grid" style="margin-top:10px;">
+                <div style="display:grid;grid-template-columns:1fr 1.2fr 1fr;gap:8px;">
+                  <input type="text" id="annSimpleName" placeholder="Recipient Name *" />
+                  <input type="email" id="annSimpleEmail" placeholder="Recipient Email ID *" />
+                  <input type="text" id="annSimpleUniversity" placeholder="University Name" />
+                </div>
+              </div>
+
+              <div id="annBulkBox" style="margin-top:10px;" hidden>
+                <div class="ann-bulk-bar">
+                  <select id="annStoredGroupSelect" style="flex:1;min-width:170px;">
+                    <option value="all">Stored Campus Ambassadors + Campus Crew</option>
+                    <option value="ambassadors">Stored Campus Ambassadors Only</option>
+                    <option value="crew">New / Active Campus Crew Only</option>
+                  </select>
+                  <button type="button" class="btn btn-primary btn-sm" id="btnAnnLoadStored">Load Stored Recipients</button>
+                </div>
+                <div class="ann-bulk-bar">
+                  <span class="empty-hint" style="font-size:11.5px;">Fields: <strong>Name</strong>, <strong>Email ID</strong> &amp; <strong>University Name</strong></span>
+                  <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                    <label class="btn btn-secondary btn-sm file-upload-btn">
+                      Upload CSV / Excel (.xlsx)
+                      <input id="annBulkFileInput" type="file" accept=".csv,.tsv,.txt,.xlsx" hidden />
+                    </label>
+                    <button type="button" class="btn btn-secondary btn-sm" id="btnAnnBulkAddRow">+ Row</button>
+                    <button type="button" class="btn btn-ghost btn-sm" id="btnAnnBulkClear">Clear</button>
+                  </div>
+                </div>
+                <div style="display:flex;gap:6px;margin-bottom:8px;">
+                  <textarea id="annBulkPasteBox" rows="2" placeholder="Paste 3 columns from Excel/Sheets: Name [Tab] Email ID [Tab] University Name" style="flex:1;"></textarea>
+                  <button type="button" class="btn btn-secondary btn-sm" id="btnAnnBulkApplyPaste">Add Rows</button>
+                </div>
+                <div class="ann-mini-table-wrap">
+                  <table class="ann-mini-table">
+                    <thead>
+                      <tr><th>Name *</th><th>Email ID *</th><th>University Name</th><th style="width:42px;">Del</th></tr>
+                    </thead>
+                    <tbody id="annRecipientsBody"></tbody>
+                  </table>
+                </div>
+                <div id="annBulkStats" class="empty-hint" style="margin-top:5px;">0 valid recipients</div>
+              </div>
+
+              <div style="display:flex;gap:8px;align-items:center;margin-top:12px;flex-wrap:wrap;">
+                <button type="button" class="btn btn-secondary btn-sm" id="btnAnnPreview">Refresh Preview</button>
+                <button type="button" class="btn btn-primary" id="btnAnnSend" style="flex:1;">Send Announcement Email</button>
+              </div>
+              <div id="annProgressWrap" class="ann-progress-wrap" hidden>
+                <div class="ann-progress-track"><div id="annProgressBar" class="ann-progress-fill" style="width:0%;"></div></div>
+                <div id="annProgressText" class="empty-hint" style="margin-top:4px;"></div>
+              </div>
             </div>
-            <iframe id="annPreviewFrame" class="ann-preview-frame" title="Announcement Markdown & QR Preview"></iframe>
-            <div class="db-list-scroll" id="annSendLogList" style="max-height:130px;margin-top:8px;"></div>
+
+            <div class="db-subpanel">
+              <div class="db-subpanel-head">
+                <strong>Live Preview (Logo · Greeting · Markdown · Corner QR)</strong>
+                <span id="annCatBadgeReadout" class="notif-item-pill">FORMAL ANNOUNCEMENT</span>
+              </div>
+              <iframe id="annPreviewFrame" class="ann-preview-frame" title="Announcement Markdown & QR Preview"></iframe>
+              <div class="db-list-scroll" id="annSendLogList" style="max-height:130px;margin-top:8px;"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Subtab B: Poll-Based Announcement Builder (Yes/No + Editable Fields on Yes + 20-20 Digest) -->
+        <div data-ann-subpanel="poll" hidden>
+          <div class="db-portal-split">
+            <div class="db-subpanel">
+              <div class="db-subpanel-head">
+                <strong>Poll-Based Announcement (Yes / No)</strong>
+                <button type="button" class="btn btn-secondary btn-sm" id="btnNewPollDraft">+ New Poll</button>
+              </div>
+              <div class="field-grid">
+                <select id="pollExistingSelect">
+                  <option value="">-- Create New Poll or Edit Existing --</option>
+                </select>
+                <input type="text" id="pollTitleInput" placeholder="Poll Question / Title * (e.g., Campus Newsletter & Event Signup)" />
+                <textarea id="pollDescInput" rows="2" placeholder="Description shown at top of public Poll page..."></textarea>
+                <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+                  <input type="text" id="pollYesLabelInput" value="Yes, Count Me In" placeholder="Yes Button Text" />
+                  <input type="text" id="pollNoLabelInput" value="No, Not Right Now" placeholder="No Button Text" />
+                </div>
+                <div style="display:grid;grid-template-columns:1.2fr 0.6fr;gap:8px;">
+                  <input type="email" id="pollNotifyEmailInput" placeholder="Admin Digest To Email ID *" />
+                  <input type="number" id="pollBatchSizeInput" value="20" min="1" max="200" title="Auto email every N Yes responses (default 20)" />
+                </div>
+                <input type="text" id="pollNotifyCcInput" placeholder="Digest CC Emails (comma-separated — all CCs receive 20-20 response mail)" />
+                <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                  <button type="button" class="btn btn-primary" id="btnSavePoll" style="flex:1;">Save Poll</button>
+                  <button type="button" class="btn btn-secondary" id="btnUsePollInEmail">Attach Poll Link &amp; QR to Email</button>
+                  <button type="button" class="btn btn-danger btn-sm" id="btnDeletePoll">Delete</button>
+                </div>
+                <div id="pollUrlReadout" class="db-mini-item-sub">Save Poll to generate public link &amp; QR code.</div>
+              </div>
+            </div>
+
+            <div class="db-subpanel">
+              <div class="db-subpanel-head">
+                <strong>Editable Fields Asked on "Yes"</strong>
+                <button type="button" class="btn btn-secondary btn-sm" id="btnAddPollField">+ Add Field</button>
+              </div>
+              <div id="pollFieldsBuilder" class="db-list-scroll" style="max-height:330px;"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Subtab C: Response Form-Based Announcement Builder (Custom Typed Schema) -->
+        <div data-ann-subpanel="form" hidden>
+          <div class="db-portal-split">
+            <div class="db-subpanel">
+              <div class="db-subpanel-head">
+                <strong>Response Form Builder (Custom Typed Attributes)</strong>
+                <button type="button" class="btn btn-secondary btn-sm" id="btnNewFormDraft">+ New Form</button>
+              </div>
+              <div class="field-grid">
+                <select id="formExistingSelect">
+                  <option value="">-- Create New Form or Edit Existing --</option>
+                </select>
+                <input type="text" id="formTitleInput" placeholder="Response Form Title * (e.g., Campus Crew Activity Registration)" />
+                <textarea id="formDescInput" rows="2" placeholder="Instructions shown on the public response form..."></textarea>
+                <div style="display:grid;grid-template-columns:1.2fr 0.6fr;gap:8px;">
+                  <input type="email" id="formNotifyEmailInput" placeholder="Admin Digest To Email ID *" />
+                  <input type="number" id="formBatchSizeInput" value="20" min="1" max="200" title="Auto email every N submissions (default 20)" />
+                </div>
+                <input type="text" id="formNotifyCcInput" placeholder="Digest CC Emails (comma-separated — all CCs receive 20-20 response mail)" />
+                <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                  <button type="button" class="btn btn-primary" id="btnSaveForm" style="flex:1;">Save Response Form</button>
+                  <button type="button" class="btn btn-secondary" id="btnUseFormInEmail">Attach Form Link &amp; QR to Email</button>
+                  <button type="button" class="btn btn-danger btn-sm" id="btnDeleteForm">Delete</button>
+                </div>
+                <div id="formUrlReadout" class="db-mini-item-sub">Save Response Form to generate public Google-Form link &amp; QR code.</div>
+              </div>
+            </div>
+
+            <div class="db-subpanel">
+              <div class="db-subpanel-head">
+                <strong>Custom Typed Fields (String, Phone, Email...)</strong>
+                <button type="button" class="btn btn-secondary btn-sm" id="btnAddFormField">+ Add Attribute</button>
+              </div>
+              <div id="formFieldsBuilder" class="db-list-scroll" style="max-height:330px;"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Subtab D: Admin Portal Poll & Form Responses Viewer + 20-20 Digest Controls -->
+        <div data-ann-subpanel="responses" hidden>
+          <div class="db-subpanel">
+            <div class="db-subpanel-head" style="flex-wrap:wrap;gap:8px;">
+              <select id="respPollSelect" style="flex:1;min-width:220px;">
+                <option value="">-- Select Poll or Response Form --</option>
+              </select>
+              <button type="button" class="btn btn-secondary btn-sm" id="btnRefreshPollResponses">Refresh</button>
+              <button type="button" class="btn btn-secondary btn-sm" id="btnExportPollCsv">Export CSV</button>
+              <button type="button" class="btn btn-primary btn-sm" id="btnSendPollPendingNow">Send Pending Digest Now</button>
+            </div>
+            <div id="respSummaryStrip" class="db-mini-item-sub" style="margin-bottom:10px;">Select a Poll or Response Form to inspect collected responses and 20-20 digest status.</div>
+            <div class="ann-mini-table-wrap" style="max-height:300px;">
+              <table class="ann-mini-table" id="respDataTable">
+                <thead id="respTableHead"></thead>
+                <tbody id="respTableBody"></tbody>
+              </table>
+            </div>
           </div>
         </div>
       </div>

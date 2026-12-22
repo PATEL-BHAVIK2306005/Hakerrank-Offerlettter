@@ -3064,6 +3064,24 @@ html, body {
   font-size: 12px;
 }
 
+.poll-field-row {
+  display: grid;
+  grid-template-columns: 1.4fr 0.9fr 1fr auto auto;
+  gap: 6px;
+  align-items: center;
+  padding: 7px 8px;
+  margin-bottom: 6px;
+  border: 1px solid rgba(0, 234, 100, 0.2);
+  border-radius: 8px;
+  background: rgba(5, 13, 9, 0.85);
+}
+
+.poll-field-row input[type="text"],
+.poll-field-row select {
+  padding: 5px 8px;
+  font-size: 12px;
+}
+
 .ann-plain-preview {
   width: 100%;
   height: 295px;

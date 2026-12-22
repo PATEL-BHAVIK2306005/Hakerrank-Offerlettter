@@ -80,18 +80,23 @@ from storage import (
 )
 from vault_store import (
     create_password_request,
+    create_poll_response,
     create_user,
+    DEFAULT_POLL_FIELDS,
     delete_email_template,
     delete_newsletter_asset,
+    delete_poll,
     delete_role,
     delete_template,
     ensure_default_roles,
     ensure_root_super_admin,
     get_newsletter_asset,
     get_password_request_by_id,
+    get_poll_by_token,
     get_role,
     get_setting,
     get_user,
+    has_poll_response_email,
     increment_newsletter_download,
     is_session_active,
     issue_request_reset_token,
@@ -103,18 +108,23 @@ from vault_store import (
     list_newsletter_assets,
     list_offer_versions,
     list_password_requests,
+    list_poll_responses,
+    list_polls,
     list_roles,
     list_templates,
     list_users,
     log_announcement_campaign,
     log_audit_event,
     log_candidate_event,
+    mark_poll_responses_batch,
     mark_request_completed,
     register_session,
     revoke_session,
     set_setting,
+    update_poll_meta,
     upsert_email_template,
     upsert_newsletter_asset,
+    upsert_poll_record,
     upsert_role,
     upsert_template,
     upsert_user_record,
@@ -346,6 +356,9 @@ def _require_studio_auth():
         or path.startswith("/set-password/")
         or path.startswith("/verify/")
         or path.startswith("/newsletter/")
+        or path.startswith("/poll/")
+        or path.startswith("/form/")
+        or path.startswith("/api/public/poll/")
         or path.startswith("/static/")
         or path.startswith("/offer/")
         or (path.startswith("/api/offer/") and path.endswith("/respond"))
@@ -2805,67 +2818,42 @@ def api_bulk_send_offers():
 
 ANNOUNCEMENT_CATEGORIES: List[Dict[str, str]] = [
     {
-        "key": "general",
-        "label": "1. General Announcement",
-        "badge": "GENERAL ANNOUNCEMENT",
-        "emoji": "📢",
-        "header_title": "Campus Crew · General Announcement",
+        "key": "formal",
+        "label": "Formal Announcement",
+        "badge": "FORMAL ANNOUNCEMENT",
+        "emoji": "📋",
+        "header_title": "HackerRank Campus Crew · Formal Announcement",
         "accent": "#068932",
         "tint": "#f0fdf4",
         "border": "#86efac",
-        "default_subject": "Quick update from HackerRank Campus Crew",
-        "default_body": "Hope you're having a great week!\n\nWe wanted to share an important update with our Campus Ambassadors and Campus Crew members. Please take a quick look when you have a moment, and feel free to reply directly to this email if anything is unclear.",
+        "default_subject": "Official Update from HackerRank Campus Crew",
+        "default_body": "Hope you're having a great week!\n\nWe wanted to share an important formal update with our Campus Ambassadors and Campus Crew members. Please review the details below and reply directly if you have any questions.",
     },
     {
-        "key": "event",
-        "label": "2. Event & Workshop Drive",
-        "badge": "EVENT & WORKSHOP",
-        "emoji": "🚀",
-        "header_title": "Campus Crew · Event & Workshop Alert",
+        "key": "test",
+        "label": "Test Announcement",
+        "badge": "TEST ANNOUNCEMENT",
+        "emoji": "🧪",
+        "header_title": "HackerRank Campus Crew · Test Announcement",
         "accent": "#0284c7",
         "tint": "#f0f9ff",
         "border": "#7dd3fc",
-        "default_subject": "Upcoming HackerRank campus session & workshop",
-        "default_body": "We're putting together an upcoming HackerRank campus workshop and would love to have you and your peers join us.\n\nGo ahead and save your spot early — let us know if you need any help coordinating on your campus.",
-    },
-    {
-        "key": "deadline",
-        "label": "3. Deadline / Urgent Reminder",
-        "badge": "URGENT DEADLINE",
-        "emoji": "⏰",
-        "header_title": "Campus Crew · Urgent Deadline Reminder",
-        "accent": "#d97706",
-        "tint": "#fffbeb",
-        "border": "#fcd34d",
-        "default_subject": "Friendly reminder on your upcoming submission",
-        "default_body": "Just a quick heads-up that the current submission window is closing soon.\n\nWhenever you get a chance today, please wrap up your pending step so everything stays on track. Reply anytime if you need help.",
-    },
-    {
-        "key": "policy",
-        "label": "4. Policy & Governance Update",
-        "badge": "POLICY UPDATE",
-        "emoji": "📋",
-        "header_title": "Campus Crew · Policy & Guidelines",
-        "accent": "#4f46e5",
-        "tint": "#eef2ff",
-        "border": "#a5b4fc",
-        "default_subject": "Note on updated Campus Crew guidelines",
-        "default_body": "We made a few updates to our HackerRank Campus Crew guidelines and wanted to keep you in the loop right away.\n\nPlease review the notes when you get a minute, and reply back if you have any questions.",
-    },
-    {
-        "key": "recognition",
-        "label": "5. Recognition & Results",
-        "badge": "RECOGNITION & RESULTS",
-        "emoji": "🏆",
-        "header_title": "Campus Crew · Winners & Recognition",
-        "accent": "#059669",
-        "tint": "#ecfdf5",
-        "border": "#6ee7b7",
-        "default_subject": "Recognition & shortlist update from HackerRank Campus Crew",
-        "default_body": "We're delighted to recognize our standout Campus Ambassadors and newest Campus Crew contributors!\n\nThank you for the energy, leadership, and effort you've brought to your campus community.",
+        "default_subject": "[TEST] Preview Check — HackerRank Campus Crew Announcement",
+        "default_body": "This is a **test announcement** sent to verify email formatting, greeting merge fields, and link/QR rendering before formal dispatch.",
     },
 ]
-ANNOUNCEMENT_CATEGORY_MAP: Dict[str, Dict[str, str]] = {c["key"]: c for c in ANNOUNCEMENT_CATEGORIES}
+ANNOUNCEMENT_TOPIC_PRESETS: List[Dict[str, str]] = [
+    {"key": "general", "label": "General Notice", "default_subject": "Quick update from HackerRank Campus Crew", "default_body": "Hope you're having a great week!\n\nWe wanted to share an important update with our Campus Ambassadors and Campus Crew members. Please take a quick look when you have a moment."},
+    {"key": "event", "label": "Event & Workshop Drive", "default_subject": "Upcoming HackerRank campus session & workshop", "default_body": "We're putting together an upcoming HackerRank campus workshop and would love to have you and your peers join us.\n\nGo ahead and save your spot early — let us know if you need help coordinating on your campus."},
+    {"key": "deadline", "label": "Deadline / Submission Reminder", "default_subject": "Friendly reminder on your upcoming submission", "default_body": "Just a quick heads-up that the current submission window is closing soon.\n\nWhenever you get a chance today, please wrap up your pending step so everything stays on track."},
+    {"key": "policy", "label": "Policy & Guidelines", "default_subject": "Note on updated Campus Crew guidelines", "default_body": "We made a few updates to our HackerRank Campus Crew guidelines and wanted to keep you in the loop right away.\n\nPlease review the notes when you get a minute, and reply back if you have any questions."},
+    {"key": "recognition", "label": "Recognition & Results", "default_subject": "Recognition & shortlist update from HackerRank Campus Crew", "default_body": "We're delighted to recognize our standout Campus Ambassadors and newest Campus Crew contributors!\n\nThank you for the energy, leadership, and effort you've brought to your campus community."},
+]
+ANNOUNCEMENT_CATEGORY_MAP: Dict[str, Dict[str, str]] = {
+    **{c["key"]: c for c in ANNOUNCEMENT_CATEGORIES},
+    **{t["key"]: {**ANNOUNCEMENT_CATEGORIES[0], **t} for t in ANNOUNCEMENT_TOPIC_PRESETS},
+}
+POLL_FIELD_TYPES = {"string", "phone", "number", "email", "url", "date", "select", "textarea"}
 NEWSLETTER_MAX_BYTES = 50 * 1024 * 1024
 NEWSLETTER_DIRECT_ATTACH_MAX = 18 * 1024 * 1024
 NEWSLETTER_CHUNK_BYTES = 1572864  # 1.5 MB chunks (safe under Vercel 4.5 MB request cap)
@@ -2967,17 +2955,21 @@ def _parse_name_email_rows(raw_text: str = "", filename: str = "", raw_bytes: by
 
     name_idx = 0
     email_idx = 1
+    univ_idx = 2
     start_row = 0
     first_lower = [c.lower().strip() for c in matrix[0]]
     has_header = any(
-        any(tok in cell for tok in ("email", "e-mail", "mail", "name", "student", "candidate"))
+        any(tok in cell for tok in ("email", "e-mail", "mail", "name", "student", "candidate", "university", "college", "institution"))
         for cell in first_lower
     ) and not any(_is_valid_email(cell) for cell in matrix[0])
     if has_header:
         start_row = 1
+        univ_idx = -1
         for idx, hdr in enumerate(first_lower):
             if any(k in hdr for k in ("email", "e-mail", "mail id")):
                 email_idx = idx
+            elif any(k in hdr for k in ("university", "institution", "college", "campus")):
+                univ_idx = idx
             elif "name" in hdr:
                 name_idx = idx
         if name_idx == email_idx:
@@ -2994,14 +2986,16 @@ def _parse_name_email_rows(raw_text: str = "", filename: str = "", raw_bytes: by
             continue
         raw_name = clean_cells[name_idx] if name_idx < len(clean_cells) else ""
         raw_email = clean_cells[email_idx] if email_idx < len(clean_cells) else ""
-        # Handle reversed 2-column row or single email cell gracefully
+        raw_univ = clean_cells[univ_idx] if (0 <= univ_idx < len(clean_cells)) else ""
+        # Handle reversed 2-column row gracefully
         if not _is_valid_email(raw_email) and _is_valid_email(raw_name):
             raw_name, raw_email = raw_email, raw_name
-        elif len(clean_cells) == 2 and not raw_email and _is_valid_email(clean_cells[1]):
+        elif len(clean_cells) >= 2 and not raw_email and _is_valid_email(clean_cells[1]):
             raw_email = clean_cells[1]
 
         email_norm = raw_email.strip().lower()
         name_clean = re.sub(r"\s+", " ", raw_name).strip()
+        univ_clean = re.sub(r"\s+", " ", raw_univ).strip()
         if not _is_valid_email(email_norm):
             invalid_rows.append(f"Row {r_num}: invalid Email ID '{raw_email or '-'}'")
             continue
@@ -3012,7 +3006,7 @@ def _parse_name_email_rows(raw_text: str = "", filename: str = "", raw_bytes: by
             duplicates_skipped += 1
             continue
         seen_emails.add(email_norm)
-        rows.append({"name": name_clean, "email": email_norm})
+        rows.append({"name": name_clean, "email": email_norm, "university": univ_clean})
 
     return {"rows": rows, "duplicates_skipped": duplicates_skipped, "invalid_rows": invalid_rows}
 
@@ -3109,6 +3103,41 @@ def _generate_qr_png_bytes(url: str) -> Optional[bytes]:
         return None
 
 
+def _hr_icon_png_bytes() -> Optional[bytes]:
+    p = BASE_DIR / "static" / "img" / "hackerrank-h-icon.png"
+    try:
+        return p.read_bytes() if p.exists() else None
+    except Exception:
+        return None
+
+
+def _render_recipient_greeting(greeting_tpl: str, recipient_name: str, recipient_university: str) -> str:
+    """Format '<Content> Name <Content> <University>' opening line cleanly without dangling blank text."""
+    safe_name = recipient_name.strip() or "there"
+    safe_univ = recipient_university.strip()
+    tpl = (greeting_tpl or "").strip()
+    if not tpl:
+        return f"Hello {safe_name}, greetings from {safe_univ}!" if safe_univ else f"Hi {safe_name},"
+    if safe_univ:
+        return (
+            tpl.replace("{{name}}", safe_name)
+            .replace("{{Name}}", safe_name)
+            .replace("{{university}}", safe_univ)
+            .replace("{{University}}", safe_univ)
+            .strip()
+        )
+    # Remove university phrase cleanly if no university on record for this row
+    cleaned = re.sub(r"\s*(from|at|@|-|·|,)?\s*\{\{\s*university\s*\}\}[!.,]?", "", tpl, flags=re.IGNORECASE).strip()
+    cleaned = cleaned.replace("{{name}}", safe_name).replace("{{Name}}", safe_name).strip()
+    return cleaned or f"Hi {safe_name},"
+
+
+def _apply_merge_vars(raw: str, safe_name: str, safe_univ: str) -> str:
+    out = (raw or "").replace("{{name}}", safe_name).replace("{{Name}}", safe_name)
+    out = out.replace("{{university}}", safe_univ).replace("{{University}}", safe_univ)
+    return out.strip()
+
+
 def _build_humanoid_html_doc(
     *,
     greeting_line: str,
@@ -3117,13 +3146,26 @@ def _build_humanoid_html_doc(
     link_url: str = "",
     link_label: str = "",
     qr_src: str = "",
+    logo_src: str = "",
+    category_tag: str = "",
 ) -> str:
-    """Build pure humanoid Gmail-like HTML supporting Markdown Bold/Italic and a bottom-right corner QR."""
+    """Build pure humanoid Gmail-like HTML supporting Markdown Bold/Italic, HackerRank emblem, and corner QR."""
     body_html = _render_human_markdown_html(body_markdown_text)
     extra_html = "".join(
         f'<p style="margin:0 0 12px;color:#1f2937;font-size:14px;line-height:1.6;">{_markdown_inline_html(html.escape(ln))}</p>'
         for ln in (extra_lines or []) if ln
     )
+    logo_bar = ""
+    if logo_src:
+        tag_html = f'<span style="margin-left:8px;font-size:11px;font-weight:700;color:#065f46;background:#ecfdf5;border:1px solid #86efac;padding:2px 8px;border-radius:999px;">{html.escape(category_tag)}</span>' if category_tag else ""
+        logo_bar = (
+            f'<div style="display:flex;align-items:center;margin-bottom:14px;padding-bottom:10px;border-bottom:1px solid #e5e7eb;">'
+            f'<img src="{logo_src}" width="26" height="26" alt="HackerRank" style="display:inline-block;border-radius:5px;vertical-align:middle;" />'
+            f'<span style="margin-left:8px;font-size:14px;font-weight:700;color:#0f172a;vertical-align:middle;">HackerRank Campus Crew</span>'
+            f'{tag_html}'
+            f'</div>'
+        )
+
     fallback_block = ""
     if link_url:
         safe_u = html.escape(link_url, quote=True)
@@ -3162,6 +3204,7 @@ def _build_humanoid_html_doc(
 <html>
 <body style="margin:0;padding:18px;background:#ffffff;font-family:Arial,Helvetica,sans-serif;color:#1f2937;">
   <div style="max-width:600px;">
+    {logo_bar}
     <p style="margin:0 0 12px;font-size:14px;color:#1f2937;">{html.escape(greeting_line)}</p>
     {body_html}
     {extra_html}
@@ -3251,42 +3294,56 @@ def _build_category_announcement_email(
     *,
     category_key: str,
     recipient_name: str,
+    recipient_university: str = "",
+    greeting_tpl: str = "",
     subject_tpl: str,
     body_tpl: str,
     action_label: str = "",
     action_url: str = "",
+    include_logo: bool = True,
 ) -> Dict[str, Any]:
-    """Render pure humanoid category Announcement supporting Markdown Bold/Italic & corner QR."""
+    """Render Announcement v2 supporting Formal/Test categories, University greeting, Logo, Markdown & corner QR."""
     cat = ANNOUNCEMENT_CATEGORY_MAP.get(category_key) or ANNOUNCEMENT_CATEGORIES[0]
     safe_name = recipient_name.strip() or "there"
-    subject = subject_tpl.replace("{{name}}", safe_name).replace("{{Name}}", safe_name).strip() or cat["default_subject"]
-    body_rendered = body_tpl.replace("{{name}}", safe_name).replace("{{Name}}", safe_name).strip() or cat["default_body"]
+    safe_univ = recipient_university.strip()
+    subject = _apply_merge_vars(subject_tpl, safe_name, safe_univ) or cat["default_subject"]
+    if category_key == "test" and "[test]" not in subject.lower():
+        subject = f"[TEST] {subject}"
+    greeting_line = _render_recipient_greeting(greeting_tpl, safe_name, safe_univ)
+    body_rendered = _apply_merge_vars(body_tpl, safe_name, safe_univ) or cat["default_body"]
 
     usable_link = _extract_primary_link(body_rendered, explicit_url=action_url.strip())
     qr_png = _generate_qr_png_bytes(usable_link) if usable_link else None
+    logo_png = _hr_icon_png_bytes() if include_logo else None
 
-    plain_lines = [f"Hi {safe_name},", "", _markdown_to_plain(body_rendered), ""]
+    plain_lines = [greeting_line, "", _markdown_to_plain(body_rendered), ""]
     if usable_link:
         lbl = action_label.strip() or "Here's the link"
         plain_lines.extend([f"{lbl}: {usable_link}", ""])
     plain_lines.extend(["Warmly,", "HackerRank Campus Crew Team"])
 
-    use_html = bool(_has_markdown_markup(body_rendered) or usable_link)
+    use_html = bool(_has_markdown_markup(body_rendered) or usable_link or logo_png)
     qr_b64 = f"data:image/png;base64,{base64.b64encode(qr_png).decode('ascii')}" if qr_png else ""
+    logo_b64 = f"data:image/png;base64,{base64.b64encode(logo_png).decode('ascii')}" if logo_png else ""
     link_lbl = action_label.strip() or "Direct link (if QR doesn't open)"
+    cat_tag = "TEST ANNOUNCEMENT" if category_key == "test" else "Formal Announcement"
     email_html = _build_humanoid_html_doc(
-        greeting_line=f"Hi {safe_name},",
+        greeting_line=greeting_line,
         body_markdown_text=body_rendered,
         link_url=usable_link,
         link_label=link_lbl,
         qr_src=("cid:link_qr@hackerrank.studio" if qr_png else ""),
+        logo_src=("cid:hr_icon@hackerrank.studio" if logo_png else ""),
+        category_tag=cat_tag if category_key == "test" else "",
     ) if use_html else ""
     preview_html = _build_humanoid_html_doc(
-        greeting_line=f"Hi {safe_name},",
+        greeting_line=greeting_line,
         body_markdown_text=body_rendered,
         link_url=usable_link,
         link_label=link_lbl,
         qr_src=qr_b64,
+        logo_src=logo_b64,
+        category_tag=cat_tag if category_key == "test" else "",
     )
     return {
         "subject": subject,
@@ -3294,6 +3351,7 @@ def _build_category_announcement_email(
         "email_html": email_html,
         "preview_html": preview_html,
         "qr_png": qr_png,
+        "logo_png": logo_png,
         "link_url": usable_link,
     }
 
@@ -3303,6 +3361,8 @@ def _build_campaign_email_content(
     mode: str,
     category_key: str,
     recipient_name: str,
+    recipient_university: str = "",
+    greeting_tpl: str = "",
     subject_tpl: str,
     body_tpl: str,
     action_label: str = "",
@@ -3310,12 +3370,15 @@ def _build_campaign_email_content(
     newsletter_asset: Optional[Dict[str, Any]] = None,
     newsletter_url: str = "",
     is_attached: bool = False,
+    include_logo: bool = True,
 ) -> Tuple[str, str, str]:
     """Backwards-compatible wrapper returning (subject, plain_body, preview_html)."""
     bundle = _build_campaign_email_bundle(
         mode=mode,
         category_key=category_key,
         recipient_name=recipient_name,
+        recipient_university=recipient_university,
+        greeting_tpl=greeting_tpl,
         subject_tpl=subject_tpl,
         body_tpl=body_tpl,
         action_label=action_label,
@@ -3323,6 +3386,7 @@ def _build_campaign_email_content(
         newsletter_asset=newsletter_asset,
         newsletter_url=newsletter_url,
         is_attached=is_attached,
+        include_logo=include_logo,
     )
     return bundle["subject"], bundle["plain_body"], bundle["preview_html"]
 
@@ -3332,6 +3396,8 @@ def _build_campaign_email_bundle(
     mode: str,
     category_key: str,
     recipient_name: str,
+    recipient_university: str = "",
+    greeting_tpl: str = "",
     subject_tpl: str,
     body_tpl: str,
     action_label: str = "",
@@ -3339,6 +3405,7 @@ def _build_campaign_email_bundle(
     newsletter_asset: Optional[Dict[str, Any]] = None,
     newsletter_url: str = "",
     is_attached: bool = False,
+    include_logo: bool = True,
 ) -> Dict[str, Any]:
     if mode == "newsletter":
         return _build_newsletter_email(
@@ -3352,10 +3419,13 @@ def _build_campaign_email_bundle(
     return _build_category_announcement_email(
         category_key=category_key,
         recipient_name=recipient_name,
+        recipient_university=recipient_university,
+        greeting_tpl=greeting_tpl,
         subject_tpl=subject_tpl,
         body_tpl=body_tpl,
         action_label=action_label,
         action_url=action_url,
+        include_logo=include_logo,
     )
 
 
@@ -3437,8 +3507,11 @@ def api_announcements_meta():
         enriched.append(row)
     return jsonify({
         "categories": ANNOUNCEMENT_CATEGORIES,
+        "topic_presets": ANNOUNCEMENT_TOPIC_PRESETS,
         "newsletters": enriched,
         "campaigns": list_announcement_campaigns(limit=20),
+        "polls": list_polls(limit=30),
+        "default_poll_fields": DEFAULT_POLL_FIELDS,
         "max_upload_mb": NEWSLETTER_MAX_BYTES // (1024 * 1024),
         "direct_attach_limit_mb": NEWSLETTER_DIRECT_ATTACH_MAX // (1024 * 1024),
         "chunk_bytes": NEWSLETTER_CHUNK_BYTES,
@@ -3456,9 +3529,10 @@ def api_announcements_stored_recipients():
         for off in list_offers(include_deleted=False):
             c_name = re.sub(r"\s+", " ", (off.get("candidate_name") or "")).strip()
             c_email = (off.get("candidate_email") or "").strip().lower()
+            c_univ = re.sub(r"\s+", " ", (off.get("institution") or "")).strip()
             if c_name and _is_valid_email(c_email) and c_email not in seen:
                 seen.add(c_email)
-                rows.append({"name": c_name, "email": c_email, "source": "Campus Ambassador"})
+                rows.append({"name": c_name, "email": c_email, "university": c_univ, "source": "Campus Ambassador"})
 
     if group in ("all", "crew"):
         for usr in list_users():
@@ -3466,9 +3540,10 @@ def api_announcements_stored_recipients():
                 continue
             u_name = re.sub(r"\s+", " ", (usr.get("full_name") or usr.get("username") or "")).strip()
             u_email = (usr.get("email") or "").strip().lower()
+            u_univ = re.sub(r"\s+", " ", (usr.get("campus_scope") or "")).strip()
             if u_name and _is_valid_email(u_email) and u_email not in seen:
                 seen.add(u_email)
-                rows.append({"name": u_name, "email": u_email, "source": "Campus Crew"})
+                rows.append({"name": u_name, "email": u_email, "university": u_univ, "source": "Campus Crew"})
 
     return jsonify({"rows": rows, "total": len(rows), "group": group})
 
@@ -3707,6 +3782,8 @@ def api_preview_announcement_email():
         mode=mode,
         category_key=category_key,
         recipient_name=recipient_name,
+        recipient_university=(data.get("sample_university") or "ITM SLS Baroda University").strip(),
+        greeting_tpl=(data.get("greeting_tpl") or "").strip(),
         subject_tpl=subject_tpl,
         body_tpl=body_tpl,
         action_label=(data.get("action_label") or "").strip(),
@@ -3714,6 +3791,7 @@ def api_preview_announcement_email():
         newsletter_asset=asset,
         newsletter_url=newsletter_url,
         is_attached=attach_preview,
+        include_logo=bool(data.get("include_logo", True)),
     )
     return jsonify({
         "subject": bundle["subject"],
@@ -3782,6 +3860,7 @@ def api_send_announcement_batch():
             return jsonify({"error": f"Row {idx}: invalid recipient payload."}), 400
         r_name = re.sub(r"\s+", " ", (row.get("name") or "")).strip()
         r_email = (row.get("email") or "").strip().lower()
+        r_univ = re.sub(r"\s+", " ", (row.get("university") or "")).strip()
         if not r_name:
             return jsonify({"error": f"Row {idx}: Name is required."}), 400
         if not _is_valid_email(r_email):
@@ -3789,7 +3868,7 @@ def api_send_announcement_batch():
         if r_email in seen:
             continue
         seen.add(r_email)
-        cleaned.append({"name": r_name, "email": r_email})
+        cleaned.append({"name": r_name, "email": r_email, "university": r_univ})
 
     cc_list, cc_err = _merge_cc_emails(data.get("cc") or "", bool(data.get("cc_campus_crew", False)))
     if cc_err:
@@ -3818,6 +3897,8 @@ def api_send_announcement_batch():
                 mode=mode,
                 category_key=category_key,
                 recipient_name=rec["name"],
+                recipient_university=rec.get("university", ""),
+                greeting_tpl=(data.get("greeting_tpl") or "").strip(),
                 subject_tpl=subject_tpl,
                 body_tpl=body_tpl,
                 action_label=(data.get("action_label") or "").strip(),
@@ -3825,23 +3906,31 @@ def api_send_announcement_batch():
                 newsletter_asset=asset,
                 newsletter_url=newsletter_url,
                 is_attached=bool(attach_bytes),
+                include_logo=bool(data.get("include_logo", True)),
             )
             subj = bundle["subject"]
             plain_body = bundle["plain_body"]
             email_html = bundle["email_html"]
             qr_png = bundle["qr_png"]
+            logo_png = bundle.get("logo_png")
 
             if email_html:
                 alt = MIMEMultipart("alternative")
                 alt.attach(MIMEText(plain_body, "plain", "utf-8"))
                 alt.attach(MIMEText(email_html, "html", "utf-8"))
-                if qr_png:
+                if qr_png or logo_png:
                     rel = MIMEMultipart("related")
                     rel.attach(alt)
-                    qr_img = MIMEImage(qr_png, _subtype="png")
-                    qr_img.add_header("Content-ID", "<link_qr@hackerrank.studio>")
-                    qr_img.add_header("Content-Disposition", "inline", filename="link-qr.png")
-                    rel.attach(qr_img)
+                    if qr_png:
+                        qr_img = MIMEImage(qr_png, _subtype="png")
+                        qr_img.add_header("Content-ID", "<link_qr@hackerrank.studio>")
+                        qr_img.add_header("Content-Disposition", "inline", filename="link-qr.png")
+                        rel.attach(qr_img)
+                    if logo_png:
+                        logo_img = MIMEImage(logo_png, _subtype="png")
+                        logo_img.add_header("Content-ID", "<hr_icon@hackerrank.studio>")
+                        logo_img.add_header("Content-Disposition", "inline", filename="hackerrank-icon.png")
+                        rel.attach(logo_img)
                     core_part: Any = rel
                 else:
                     core_part = alt
@@ -3928,6 +4017,336 @@ def api_send_announcement_batch():
         "sent_count": sent_count,
         "failed_count": failed_count,
         "results": results,
+    })
+
+
+def _normalize_poll_fields(raw_fields: Any) -> List[Dict[str, Any]]:
+    if not isinstance(raw_fields, list) or not raw_fields:
+        return [dict(f) for f in DEFAULT_POLL_FIELDS]
+    out: List[Dict[str, Any]] = []
+    seen_keys: set[str] = set()
+    for idx, f in enumerate(raw_fields, start=1):
+        if not isinstance(f, dict):
+            continue
+        label = re.sub(r"\s+", " ", (f.get("label") or "")).strip()
+        if not label:
+            continue
+        raw_key = re.sub(r"[^a-z0-9_]+", "_", (f.get("key") or label).lower()).strip("_") or f"field_{idx}"
+        key = raw_key
+        suffix = 2
+        while key in seen_keys:
+            key = f"{raw_key}_{suffix}"
+            suffix += 1
+        seen_keys.add(key)
+        ftype = (f.get("type") or "string").strip().lower()
+        if ftype not in POLL_FIELD_TYPES:
+            ftype = "string"
+        out.append({
+            "key": key,
+            "label": label,
+            "type": ftype,
+            "required": bool(f.get("required", True)),
+            "options": (f.get("options") or "").strip(),
+        })
+    return out or [dict(f) for f in DEFAULT_POLL_FIELDS]
+
+
+def _validate_typed_answers(fields_schema: List[Dict[str, Any]], raw_answers: Dict[str, Any]) -> Tuple[Dict[str, str], str]:
+    """Validate and clean dynamic form answers strictly against configured field types."""
+    cleaned: Dict[str, str] = {}
+    for field in fields_schema:
+        key = field["key"]
+        label = field["label"]
+        ftype = field.get("type", "string")
+        req = bool(field.get("required", True))
+        val = str(raw_answers.get(key) if raw_answers.get(key) is not None else "").strip()
+        if not val:
+            if req:
+                return {}, f"{label} is required."
+            cleaned[key] = ""
+            continue
+        if ftype == "email":
+            if not _is_valid_email(val):
+                return {}, f"{label} must be a valid Email ID."
+            val = val.lower()
+        elif ftype == "phone":
+            digits = re.sub(r"[^0-9]", "", val)
+            if len(digits) < 7 or len(digits) > 15:
+                return {}, f"{label} must be a valid phone number (7–15 digits)."
+        elif ftype == "number":
+            if not re.match(r"^-?\d+(\.\d+)?$", val):
+                return {}, f"{label} must be a valid number."
+        elif ftype == "url":
+            if not re.match(r"^https?://[^\s]+$", val, re.IGNORECASE):
+                return {}, f"{label} must start with http:// or https://."
+        elif ftype == "select":
+            opts = [o.strip() for o in (field.get("options") or "").split(",") if o.strip()]
+            if opts and val not in opts:
+                return {}, f"{label} must match one of the available options."
+        cleaned[key] = val
+    return cleaned, ""
+
+
+def _build_poll_batch_csv(fields_schema: List[Dict[str, Any]], rows: List[Dict[str, Any]]) -> bytes:
+    buf = io.StringIO()
+    writer = csv.writer(buf)
+    headers = ["#", "Choice"] + [f["label"] for f in fields_schema] + ["Submitted At"]
+    writer.writerow(headers)
+    for idx, row in enumerate(rows, start=1):
+        ans = row.get("answers_json") or {}
+        writer.writerow(
+            [idx, row.get("choice", "")] + [ans.get(f["key"], "") for f in fields_schema] + [row.get("created_at", "")]
+        )
+    return buf.getvalue().encode("utf-8-sig")
+
+
+def _dispatch_poll_digest_batch(poll: Dict[str, Any], batch_rows: List[Dict[str, Any]], batch_no: int) -> Tuple[bool, str]:
+    """Email one batch of responses (e.g. 20 rows) + CSV to Admin notify_email and all notify_cc addresses."""
+    cfg, err = _resolve_smtp_settings({})
+    if err:
+        return False, err
+    to_email = (poll.get("notify_email") or cfg.get("from_email") or cfg.get("username") or "").strip().lower()
+    if not _is_valid_email(to_email):
+        return False, "No valid notification To Email ID configured on this Poll/Form."
+    cc_list, cc_err = _parse_cc_emails(poll.get("notify_cc") or "")
+    if cc_err:
+        return False, cc_err
+
+    fields_schema = _normalize_poll_fields(poll.get("fields_json"))
+    lines = [
+        f"Hi,",
+        "",
+        f"Here is Batch #{batch_no} ({len(batch_rows)} new responses) collected from '{poll.get('title', 'Announcement Form')}'.",
+        "",
+    ]
+    for idx, row in enumerate(batch_rows, start=1):
+        ans = row.get("answers_json") or {}
+        parts = [f"{f['label']}: {ans.get(f['key'], '-') or '-'}" for f in fields_schema]
+        lines.append(f"{idx}. [{row.get('choice', 'Submitted')}] " + " | ".join(parts) + f" ({row.get('created_at', '')})")
+    lines.extend([
+        "",
+        f"A ready-to-open CSV sheet ({poll['token']}_batch_{batch_no}.csv) is also attached.",
+        "",
+        "Warmly,",
+        "HackerRank OfferLetter Studio",
+    ])
+    plain_body = "\n".join(lines)
+    subj = f"Poll Responses Batch #{batch_no} ({len(batch_rows)} New) - {poll.get('title', 'Campus Survey')}"
+
+    msg = MIMEMultipart("mixed")
+    msg.attach(MIMEText(plain_body, "plain", "utf-8"))
+    csv_bytes = _build_poll_batch_csv(fields_schema, batch_rows)
+    csv_part = MIMEApplication(csv_bytes, _subtype="csv")
+    csv_part.add_header("Content-Disposition", "attachment", filename=f"{poll['token']}_batch_{batch_no}.csv")
+    msg.attach(csv_part)
+
+    _, envelope_from = _apply_inbox_safe_headers(msg, cfg, to_email, subject=subj, cc_list=cc_list)
+    recipients_env = [to_email] + [e for e in cc_list if e.lower() != to_email]
+    try:
+        with _open_smtp_client(cfg) as client:
+            client.sendmail(envelope_from, recipients_env, msg.as_string())
+        return True, ""
+    except Exception as exc:
+        return False, _format_smtp_error(exc)
+
+
+def _maybe_dispatch_poll_batch_digest(poll_token: str, force_send_partial: bool = False) -> Tuple[int, str]:
+    """Dispatch pending responses automatically in batches of poll['batch_size'] (default 20)."""
+    poll = get_poll_by_token(poll_token)
+    if not poll:
+        return 0, "Poll not found."
+    batch_size = max(1, int(poll.get("batch_size") or 20))
+    all_rows = list_poll_responses(poll_token, limit=1000)
+    if poll.get("mode") == "poll":
+        eligible_pending = [r for r in all_rows if int(r.get("digest_batch_no") or 0) == 0 and (r.get("choice") or "") == "Yes"]
+    else:
+        eligible_pending = [r for r in all_rows if int(r.get("digest_batch_no") or 0) == 0]
+
+    batches_sent = 0
+    last_err = ""
+    current_batch_no = int(poll.get("last_batch_no") or 0)
+    while len(eligible_pending) >= batch_size or (force_send_partial and eligible_pending):
+        take = eligible_pending[:batch_size]
+        next_batch_no = current_batch_no + 1
+        ok, err_msg = _dispatch_poll_digest_batch(poll, take, next_batch_no)
+        if not ok:
+            last_err = err_msg
+            update_poll_meta(poll_token, last_digest_error=err_msg)
+            _audit("poll_digest_failed", "poll", poll_token, details=err_msg)
+            break
+        mark_poll_responses_batch([str(r["id"]) for r in take], next_batch_no)
+        current_batch_no = next_batch_no
+        update_poll_meta(poll_token, last_batch_no=current_batch_no, last_digest_error="")
+        _audit("poll_digest_sent", "poll", poll_token, details=f"batch={current_batch_no}, count={len(take)}")
+        batches_sent += 1
+        eligible_pending = eligible_pending[len(take):]
+    return batches_sent, last_err
+
+
+@app.route("/api/polls", methods=["GET", "POST"])
+@_require_perm("can_send_announcements")
+def api_polls():
+    ctx = _current_user_ctx()
+    base_url = _effective_base_url()
+    if request.method == "GET":
+        items = []
+        for p in list_polls(limit=50):
+            resps = list_poll_responses(p["token"], limit=1000)
+            yes_rows = [r for r in resps if (r.get("choice") or "") == "Yes"] if p.get("mode") == "poll" else resps
+            pending_count = sum(1 for r in yes_rows if int(r.get("digest_batch_no") or 0) == 0)
+            row = dict(p)
+            row["total_responses"] = len(resps)
+            row["eligible_count"] = len(yes_rows)
+            row["pending_count"] = pending_count
+            route_prefix = "form" if p.get("mode") == "form" else "poll"
+            row["public_url"] = f"{base_url}/{route_prefix}/{p['token']}"
+            items.append(row)
+        return jsonify({"polls": items, "default_fields": DEFAULT_POLL_FIELDS})
+
+    data = request.get_json(silent=True) or {}
+    title = re.sub(r"\s+", " ", (data.get("title") or "")).strip()
+    if not title:
+        return jsonify({"error": "Poll / Form Title is required."}), 400
+    mode = "form" if (data.get("mode") or "poll").strip() == "form" else "poll"
+    notify_email = (data.get("notify_email") or "").strip().lower()
+    if notify_email and not _is_valid_email(notify_email):
+        return jsonify({"error": "Notification Email ID is invalid."}), 400
+    _, cc_err = _parse_cc_emails(data.get("notify_cc") or "")
+    if cc_err:
+        return jsonify({"error": cc_err}), 400
+
+    fields_schema = _normalize_poll_fields(data.get("fields"))
+    saved = upsert_poll_record(
+        token=(data.get("token") or "").strip(),
+        mode=mode,
+        title=title,
+        description=(data.get("description") or "").strip(),
+        yes_label=(data.get("yes_label") or "Yes, Count Me In").strip(),
+        no_label=(data.get("no_label") or "No, Not Right Now").strip(),
+        fields_json=fields_schema,
+        notify_email=notify_email,
+        notify_cc=(data.get("notify_cc") or "").strip(),
+        batch_size=int(data.get("batch_size") or 20),
+        created_by=ctx["username"],
+    )
+    route_prefix = "form" if saved.get("mode") == "form" else "poll"
+    saved_out = dict(saved)
+    saved_out["public_url"] = f"{base_url}/{route_prefix}/{saved['token']}"
+    _audit("poll_saved", "poll", saved["token"], details=f"mode={mode}, fields={len(fields_schema)}")
+    return jsonify({"ok": True, "poll": saved_out})
+
+
+@app.route("/api/polls/<token>", methods=["DELETE"])
+@_require_perm("can_send_announcements")
+def api_delete_poll(token: str):
+    if not delete_poll(token):
+        return jsonify({"error": "Poll / Form not found."}), 404
+    _audit("poll_deleted", "poll", token)
+    return jsonify({"deleted": True})
+
+
+@app.route("/api/polls/<token>/responses", methods=["GET"])
+@_require_perm("can_send_announcements")
+def api_poll_responses_list(token: str):
+    poll = get_poll_by_token(token)
+    if not poll:
+        return jsonify({"error": "Poll / Form not found."}), 404
+    rows = list_poll_responses(token, limit=1000)
+    eligible = [r for r in rows if (r.get("choice") or "") == "Yes"] if poll.get("mode") == "poll" else rows
+    pending = sum(1 for r in eligible if int(r.get("digest_batch_no") or 0) == 0)
+    return jsonify({
+        "poll": poll,
+        "responses": list(reversed(rows)),
+        "total": len(rows),
+        "eligible_total": len(eligible),
+        "pending_for_batch": pending,
+    })
+
+
+@app.route("/api/polls/<token>/export.csv", methods=["GET"])
+@_require_perm("can_send_announcements")
+def api_export_poll_csv(token: str):
+    poll = get_poll_by_token(token)
+    if not poll:
+        return "Poll / Form not found.", 404
+    rows = list_poll_responses(token, limit=1000)
+    fields_schema = _normalize_poll_fields(poll.get("fields_json"))
+    csv_bytes = _build_poll_batch_csv(fields_schema, rows)
+    return send_file(
+        io.BytesIO(csv_bytes),
+        mimetype="text/csv; charset=utf-8",
+        as_attachment=True,
+        download_name=f"{token}_responses.csv",
+    )
+
+
+@app.route("/api/polls/<token>/send-pending", methods=["POST"])
+@_require_perm("can_send_announcements")
+def api_send_poll_pending(token: str):
+    batches, err_msg = _maybe_dispatch_poll_batch_digest(token, force_send_partial=True)
+    if err_msg:
+        return jsonify({"error": err_msg, "batches_sent": batches}), 400
+    if batches == 0:
+        return jsonify({"ok": True, "batches_sent": 0, "message": "No pending un-emailed responses right now."})
+    return jsonify({"ok": True, "batches_sent": batches, "message": f"Sent {batches} response digest batch(es) to Admin + CC."})
+
+
+@app.route("/poll/<token>", methods=["GET"])
+@app.route("/form/<token>", methods=["GET"])
+def public_poll_or_form_page(token: str):
+    poll = get_poll_by_token(token)
+    if not poll or not poll.get("is_active", True):
+        return render_template("poll_form.html", poll=None, asset_v=_asset_version()), 404
+    fields_schema = _normalize_poll_fields(poll.get("fields_json"))
+    return render_template("poll_form.html", poll=poll, fields_schema=fields_schema, asset_v=_asset_version())
+
+
+@app.route("/api/public/poll/<token>/submit", methods=["POST"])
+def api_public_poll_submit(token: str):
+    poll = get_poll_by_token(token)
+    if not poll or not poll.get("is_active", True):
+        return jsonify({"error": "This poll or form is closed or does not exist."}), 404
+
+    data = request.get_json(silent=True) or {}
+    mode = poll.get("mode", "poll")
+    choice = (data.get("choice") or ("Submitted" if mode == "form" else "")).strip()
+    if mode == "poll" and choice not in ("Yes", "No"):
+        return jsonify({"error": "Please select Yes or No."}), 400
+
+    fields_schema = _normalize_poll_fields(poll.get("fields_json"))
+    raw_answers = data.get("answers") or {}
+    if mode == "poll" and choice == "No":
+        no_email = (raw_answers.get("email") or "").strip().lower()
+        if no_email and has_poll_response_email(token, no_email):
+            return jsonify({"error": "You have already submitted a response for this poll."}), 409
+        cleaned_answers = {"note": (raw_answers.get("note") or "").strip()}
+        resp_email = no_email
+    else:
+        cleaned_answers, val_err = _validate_typed_answers(fields_schema, raw_answers)
+        if val_err:
+            return jsonify({"error": val_err}), 400
+        resp_email = ""
+        for f in fields_schema:
+            if f.get("type") == "email" and cleaned_answers.get(f["key"]):
+                resp_email = cleaned_answers[f["key"]]
+                break
+        if resp_email and has_poll_response_email(token, resp_email):
+            return jsonify({"error": "A response with this Email ID has already been recorded."}), 409
+
+    rec = create_poll_response(
+        poll_token=token,
+        choice=choice,
+        respondent_email=resp_email,
+        answers_json=cleaned_answers,
+        submitted_ip=_client_ip(),
+    )
+    batches_sent, digest_err = _maybe_dispatch_poll_batch_digest(token, force_send_partial=False)
+    return jsonify({
+        "ok": True,
+        "response_id": rec["id"],
+        "choice": choice,
+        "digest_batches_triggered": batches_sent,
+        "digest_note": "Batch email triggered" if batches_sent else (digest_err and "Saved (digest queued)"),
     })
 
 
