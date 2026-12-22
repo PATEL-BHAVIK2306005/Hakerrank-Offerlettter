@@ -276,13 +276,38 @@
       <aside class="sidebar-left">
         <div class="panel-section">
           <div class="panel-header">
-            <h3>Templates</h3>
+            <h3>Templates &amp; Dual Word Engine</h3>
           </div>
           <div class="template-pills template-pills-2col">
             <button type="button" class="tpl-btn active" data-template="hackerrank">HackerRank Crew</button>
             <button type="button" class="tpl-btn" data-template="standard">Full-Time Tech</button>
             <button type="button" class="tpl-btn" data-template="internship">Internship</button>
             <button type="button" class="tpl-btn" data-template="executive">Executive</button>
+          </div>
+          <div style="margin-top:10px;padding-top:10px;border-top:1px solid var(--border);display:flex;flex-direction:column;gap:6px;">
+            <label class="field" style="gap:3px;">
+              <span>Word Export Engine</span>
+              <select id="wordEngineSelect" title="Choose Dual Word Engine">
+                <option value="openxml" selected>Engine 1: Live Studio (OpenXML)</option>
+                <option value="docxtpl">Engine 2: Uploaded .docx (docxtpl)</option>
+              </select>
+            </label>
+            <div id="wordTplBox" hidden style="display:flex;flex-direction:column;gap:6px;">
+              <div style="display:flex;gap:4px;align-items:center;">
+                <select id="wordTemplateSelect" style="flex:1;min-width:0;">
+                  <option value="">-- Select Uploaded .docx --</option>
+                </select>
+                <button type="button" class="btn btn-ghost btn-sm" id="btnDeleteWordTemplate" title="Delete selected .docx template" style="color:#dc2626;padding:4px 7px;">✕</button>
+              </div>
+              <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                <label class="btn btn-secondary btn-sm file-upload-btn" style="flex:1;text-align:center;">
+                  + Upload .docx
+                  <input id="uploadWordTplInput" type="file" accept=".docx" hidden />
+                </label>
+                <a href="/api/word-templates/starter.docx" class="btn btn-ghost btn-sm" title="Download starter HackerRank .docx with {{tags}}">Starter .docx</a>
+              </div>
+              <div id="wordEngineHint" style="font-size:11px;color:var(--text-muted);line-height:1.35;">Upload any MS Word (.docx) template with {{candidate_name}}, {{role_title}}, etc.</div>
+            </div>
           </div>
         </div>
 

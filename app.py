@@ -53,7 +53,13 @@ from auth_security import (
     verify_remember_token,
     verify_totp,
 )
-from docx_utils import docx_bytes_to_html, html_to_docx_bytes
+from docx_utils import (
+    build_starter_docxtpl_bytes,
+    docx_bytes_to_html,
+    generate_dual_word_docx,
+    html_to_docx_bytes,
+    inspect_docxtpl_bytes,
+)
 from pdf_utils import html_to_pdf_bytes
 from storage import (
     clear_dispatch_logs,
@@ -2279,24 +2285,72 @@ def api_delete_offer(offer_id: str):
     return jsonify({"deleted": True, "recycle_bin": True})
 
 
+def _list_word_templates_index() -> List[Dict[str, Any]]:
+    _invalidate_aux_cache("studio_settings")
+    raw = get_setting("word_docx_templates_index", "[]")
+    try:
+        items = json.loads(raw or "[]")
+        return items if isinstance(items, list) else []
+    except Exception:
+        return []
+
+
+def _save_word_templates_index(items: List[Dict[str, Any]], actor: str = "") -> None:
+    set_setting("word_docx_templates_index", json.dumps(items), actor=actor)
+
+
+def _get_word_template_bytes(slug: str) -> Optional[bytes]:
+    clean = re.sub(r"[^a-zA-Z0-9_-]+", "", (slug or "").strip())
+    if not clean:
+        return None
+    _invalidate_aux_cache("studio_settings")
+    b64 = get_setting(f"word_docx_bin::{clean}", "")
+    if not b64:
+        return None
+    try:
+        return base64.b64decode(b64)
+    except Exception:
+        return None
+
+
 @app.route("/api/export-docx", methods=["POST"])
 def api_export_docx():
     data = request.get_json(silent=True) or {}
     html_content = data.get("html") or ""
     merge_data = data.get("merge_data") or {}
+    engine = (data.get("engine") or "auto").strip().lower()
+    tpl_slug = (data.get("word_template_slug") or "").strip()
+    page_margin = (data.get("page_margin") or "normal").strip().lower()
+
     if data.get("apply_merge", True):
         html_content = render_merge_fields(html_content, merge_data)
 
+    tpl_bytes: Optional[bytes] = None
+    if tpl_slug and engine != "openxml":
+        tpl_bytes = _get_word_template_bytes(tpl_slug)
+
     candidate_name = (merge_data.get("candidate_name") or "Candidate").strip()
     safe_name = re.sub(r"[^a-zA-Z0-9_-]+", "_", candidate_name).strip("_") or "Offer_Letter"
-    docx_bytes = html_to_docx_bytes(html_content, title=f"Offer Letter - {candidate_name}")
+    try:
+        docx_bytes, used_engine = generate_dual_word_docx(
+            engine=engine,
+            html_content=html_content,
+            merge_data=merge_data,
+            template_bytes=tpl_bytes,
+            title=f"Offer Letter - {candidate_name}",
+            page_margin=page_margin,
+        )
+    except Exception as exc:
+        return jsonify({"error": f"Dual Word Engine failed: {exc}"}), 400
 
-    return send_file(
+    resp = send_file(
         io.BytesIO(docx_bytes),
         mimetype="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
         as_attachment=True,
         download_name=f"Offer_Letter_{safe_name}.docx",
     )
+    resp.headers["X-Word-Engine"] = used_engine
+    return resp
 
 
 @app.route("/api/export-pdf", methods=["POST"])
@@ -2324,6 +2378,75 @@ def api_export_pdf():
         mimetype="application/pdf",
         as_attachment=True,
         download_name=f"Offer_Letter_{safe_name}.pdf",
+    )
+
+
+@app.route("/api/word-templates", methods=["GET", "POST"])
+@_require_perm("can_draft_offers")
+def api_word_templates():
+    ctx = _current_user_ctx()
+    if request.method == "GET":
+        return jsonify({"templates": _list_word_templates_index()})
+
+    if "file" not in request.files:
+        return jsonify({"error": "Upload a valid .docx Word template file."}), 400
+    f = request.files["file"]
+    fname = (f.filename or "").strip()
+    if not fname.lower().endswith(".docx"):
+        return jsonify({"error": "Only .docx Word template files are supported."}), 400
+    raw = f.read()
+    if len(raw) > 5 * 1024 * 1024:
+        return jsonify({"error": "Word template exceeds 5 MB limit."}), 400
+
+    try:
+        info = inspect_docxtpl_bytes(raw)
+    except Exception as exc:
+        return jsonify({"error": f"Invalid .docx template: {exc}"}), 400
+
+    label = (request.form.get("name") or os.path.splitext(os.path.basename(fname))[0] or "Word Template").strip()[:80]
+    slug = f"wtpl-{secrets.token_hex(4)}"
+    rec = {
+        "slug": slug,
+        "name": label,
+        "filename": os.path.basename(fname),
+        "size_bytes": len(raw),
+        "variables": info.get("variables") or [],
+        "paragraph_count": info.get("paragraph_count") or 0,
+        "table_count": info.get("table_count") or 0,
+        "uploaded_by": ctx["username"],
+        "updated_at": datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC"),
+    }
+    set_setting(f"word_docx_bin::{slug}", base64.b64encode(raw).decode("ascii"), actor=ctx["username"])
+    items = _list_word_templates_index()
+    items.insert(0, rec)
+    _save_word_templates_index(items[:25], actor=ctx["username"])
+    _audit("word_template_uploaded", "word_template", slug, details=f"{label} ({len(raw)} bytes)")
+    return jsonify({"ok": True, "template": rec})
+
+
+@app.route("/api/word-templates/<slug>", methods=["DELETE"])
+@_require_perm("can_draft_offers")
+def api_delete_word_template(slug: str):
+    ctx = _current_user_ctx()
+    items = _list_word_templates_index()
+    kept = [x for x in items if x.get("slug") != slug]
+    if len(kept) == len(items):
+        return jsonify({"error": "Word template not found."}), 404
+    _save_word_templates_index(kept, actor=ctx["username"])
+    set_setting(f"word_docx_bin::{slug}", "", actor=ctx["username"])
+    _audit("word_template_deleted", "word_template", slug)
+    return jsonify({"deleted": True})
+
+
+@app.route("/api/word-templates/starter.docx", methods=["GET"])
+@_require_perm("can_draft_offers")
+def api_download_starter_docxtpl():
+    raw = build_starter_docxtpl_bytes()
+    return send_file(
+        io.BytesIO(raw),
+        mimetype="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        as_attachment=True,
+        download_name="HackerRank_Dual_Engine_Starter_Template.docx",
     )
 
 

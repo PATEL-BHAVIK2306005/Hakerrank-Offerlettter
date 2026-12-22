@@ -865,20 +865,122 @@
     }
   });
 
-  // Export .DOCX
+  // Export .DOCX (Dual Word Engine: Engine 1 OpenXML | Engine 2 docxtpl)
+  const wordEngineSelect = document.getElementById("wordEngineSelect");
+  const wordTplBox = document.getElementById("wordTplBox");
+  const wordTemplateSelect = document.getElementById("wordTemplateSelect");
+  const wordEngineHint = document.getElementById("wordEngineHint");
+  const uploadWordTplInput = document.getElementById("uploadWordTplInput");
+  const btnDeleteWordTemplate = document.getElementById("btnDeleteWordTemplate");
+  let wordTemplatesCache = [];
+
+  function syncWordEngineUI() {
+    const mode = wordEngineSelect ? wordEngineSelect.value : "openxml";
+    if (wordTplBox) wordTplBox.hidden = mode !== "docxtpl";
+    if (wordEngineHint && mode === "docxtpl") {
+      const slug = wordTemplateSelect?.value || "";
+      const found = wordTemplatesCache.find((t) => t.slug === slug);
+      if (found) {
+        const vars = (found.variables || []).slice(0, 6).map((v) => `{{${v}}}`).join(", ");
+        const extra = (found.variables || []).length > 6 ? ` +${found.variables.length - 6} more` : "";
+        wordEngineHint.textContent = vars
+          ? `docxtpl active · Tags: ${vars}${extra}`
+          : `docxtpl active · ${found.filename} (${found.paragraph_count || 0} paras)`;
+      } else {
+        wordEngineHint.textContent = "Upload any MS Word (.docx) template with {{candidate_name}}, {{role_title}}, etc.";
+      }
+    }
+  }
+
+  async function loadWordTemplates(selectSlug = "") {
+    try {
+      const res = await fetch("/api/word-templates");
+      if (!res.ok) return;
+      const data = await res.json();
+      wordTemplatesCache = data.templates || [];
+      if (wordTemplateSelect) {
+        const cur = selectSlug || wordTemplateSelect.value;
+        wordTemplateSelect.innerHTML =
+          '<option value="">-- Select Uploaded .docx --</option>' +
+          wordTemplatesCache
+            .map((t) => `<option value="${escapeHtml(t.slug)}">${escapeHtml(t.name)} (${(t.variables || []).length} tags)</option>`)
+            .join("");
+        if (cur && wordTemplatesCache.some((t) => t.slug === cur)) {
+          wordTemplateSelect.value = cur;
+        } else if (!wordTemplateSelect.value && wordTemplatesCache.length) {
+          wordTemplateSelect.value = wordTemplatesCache[0].slug;
+        }
+      }
+      syncWordEngineUI();
+    } catch (_) {}
+  }
+
+  wordEngineSelect?.addEventListener("change", () => {
+    syncWordEngineUI();
+    if (wordEngineSelect.value === "docxtpl" && !wordTemplatesCache.length) {
+      loadWordTemplates();
+    }
+  });
+  wordTemplateSelect?.addEventListener("change", syncWordEngineUI);
+
+  uploadWordTplInput?.addEventListener("change", async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const fd = new FormData();
+    fd.append("file", file);
+    try {
+      const res = await fetch("/api/word-templates", { method: "POST", body: fd });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Upload failed");
+      if (wordEngineSelect) wordEngineSelect.value = "docxtpl";
+      await loadWordTemplates(data.template.slug);
+      showToast(`Uploaded "${data.template.name}" (${(data.template.variables || []).length} tags)`);
+    } catch (err) {
+      showToast(err.message);
+    } finally {
+      e.target.value = "";
+    }
+  });
+
+  btnDeleteWordTemplate?.addEventListener("click", async () => {
+    const slug = wordTemplateSelect?.value;
+    if (!slug) return;
+    if (!window.confirm("Delete this uploaded .docx Word template?")) return;
+    const res = await fetch(`/api/word-templates/${encodeURIComponent(slug)}`, { method: "DELETE" });
+    if (res.ok) {
+      await loadWordTemplates("");
+      showToast("Word template deleted");
+    }
+  });
+
+  loadWordTemplates();
+
   document.getElementById("btnExportDocx").addEventListener("click", async () => {
     try {
       const mergeData = getMergeData();
+      const engine = wordEngineSelect ? wordEngineSelect.value : "openxml";
+      const wordTplSlug = wordTemplateSelect ? wordTemplateSelect.value : "";
+      if (engine === "docxtpl" && !wordTplSlug) {
+        showToast("Select or upload a .docx template first for docxtpl engine.");
+        return;
+      }
       const res = await fetch("/api/export-docx", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
+          engine,
+          word_template_slug: wordTplSlug,
+          page_margin: document.getElementById("pageMarginSelect")?.value || "normal",
           html: editor.innerHTML,
           merge_data: mergeData,
           apply_merge: true,
         }),
       });
-      if (!res.ok) throw new Error("Export failed");
+      if (!res.ok) {
+        const errData = await res.json().catch(() => ({}));
+        throw new Error(errData.error || "Export failed");
+      }
+      const usedEngine = res.headers.get("X-Word-Engine") || engine;
       const blob = await res.blob();
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
@@ -889,7 +991,7 @@
       a.click();
       a.remove();
       URL.revokeObjectURL(url);
-      showToast("Downloaded Word (.docx) file");
+      showToast(`Downloaded Word (.docx) via ${usedEngine === "docxtpl" ? "docxtpl Engine" : "OpenXML Engine"}`);
     } catch (err) {
       showToast(err.message);
     }

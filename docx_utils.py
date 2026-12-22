@@ -1,17 +1,37 @@
-"""Pure-Python OpenXML (.docx) exporter and importer for Offer Letter Studio."""
+"""Dual Word Engine (.docx) generator & importer for Offer Letter Studio.
+
+Supports:
+1. Engine 1 (OpenXML): Pure-Python HTML-to-DOCX & DOCX-to-HTML via lxml.
+2. Engine 2 (docxtpl + python-docx): Official Word (.docx) template rendering with Jinja2 merge tags.
+"""
 
 from __future__ import annotations
 
 import io
+import os
 import re
 import zipfile
 from html.parser import HTMLParser
-from typing import Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 from xml.sax.saxutils import escape
+from docx import Document
+from docx.enum.text import WD_ALIGN_PARAGRAPH
+from docx.shared import Inches, Pt, RGBColor
+from docxtpl import DocxTemplate, InlineImage
 from lxml import etree
 from PIL import Image
 
 from pdf_utils import resolve_image_bytes
+
+_DOCX_HTML_SIZE_MAP = {
+    "1": 15,  # 7.5pt
+    "2": 18,  # 9pt
+    "3": 21,  # 10.5pt
+    "4": 24,  # 12pt
+    "5": 29,  # 14.5pt
+    "6": 36,  # 18pt
+    "7": 48,  # 24pt
+}
 
 W_NS = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
 R_NS = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
@@ -92,7 +112,7 @@ class _HTMLToDocxParser(HTMLParser):
 
     def _ensure_block(self, kind: str = "p", align: Optional[str] = None) -> dict:
         if self._current_block is None:
-            self._current_block = {"kind": kind, "align": align, "runs": []}
+            self._current_block = {"kind": kind, "align": align, "line_height": None, "runs": []}
         return self._current_block
 
     def _flush_block(self) -> None:
@@ -141,6 +161,8 @@ class _HTMLToDocxParser(HTMLParser):
                 c = _css_color_to_hex(attr_map["color"])
                 if c:
                     new_style["color"] = c
+            if attr_map.get("size") in _DOCX_HTML_SIZE_MAP:
+                new_style["size"] = _DOCX_HTML_SIZE_MAP[attr_map["size"]]
             if attr_map.get("face"):
                 new_style["font"] = attr_map["face"].split(",")[0].strip()
 
@@ -149,16 +171,24 @@ class _HTMLToDocxParser(HTMLParser):
         align = css.get("text-align") or attr_map.get("align")
         if align not in ("left", "center", "right", "justify"):
             align = None
+        lh_val: Optional[float] = None
+        if css.get("line-height"):
+            m_lh = re.match(r"^(\d+(?:\.\d+)?)$", css["line-height"].strip())
+            if m_lh:
+                lh_val = max(1.0, min(2.5, float(m_lh.group(1))))
 
         if tag in ("h1", "h2", "h3"):
             self._flush_block()
-            self._current_block = {"kind": tag, "align": align, "runs": []}
+            self._current_block = {"kind": tag, "align": align, "line_height": lh_val, "runs": []}
         elif tag in ("p", "div", "blockquote"):
             if not self._in_cell:
                 self._flush_block()
-                self._current_block = {"kind": "p", "align": align, "runs": []}
-            elif self._current_block is not None and align:
-                self._current_block["align"] = align
+                self._current_block = {"kind": "p", "align": align, "line_height": lh_val, "runs": []}
+            elif self._current_block is not None:
+                if align:
+                    self._current_block["align"] = align
+                if lh_val is not None:
+                    self._current_block["line_height"] = lh_val
         elif tag in ("ul", "ol"):
             self._flush_block()
             self._list_stack.append(tag)
@@ -168,6 +198,7 @@ class _HTMLToDocxParser(HTMLParser):
             self._current_block = {
                 "kind": "li_ol" if list_type == "ol" else "li_ul",
                 "align": align,
+                "line_height": lh_val,
                 "runs": [],
             }
         elif tag == "br":
@@ -315,7 +346,8 @@ def _build_paragraph_xml(block: dict) -> str:
             '</w:pBdr><w:spacing w:before="120" w:after="120"/></w:pPr></w:p>'
         )
     else:
-        ppr_parts.append('<w:spacing w:after="120" w:line="276" w:lineRule="auto"/>')
+        lh_twips = int(round(240 * float(block.get("line_height") or 1.15)))
+        ppr_parts.append(f'<w:spacing w:after="100" w:line="{lh_twips}" w:lineRule="auto"/>')
 
     if align == "justify":
         ppr_parts.append('<w:jc w:val="both"/>')
@@ -386,18 +418,21 @@ def _build_image_paragraph_xml(rid: str, cx_emu: int, cy_emu: int, align: str = 
     )
 
 
-def html_to_docx_bytes(html_content: str, title: str = "Offer Letter") -> bytes:
-    """Convert rich HTML content into a valid Microsoft Word (.docx) byte buffer."""
+def html_to_docx_bytes(html_content: str, title: str = "Offer Letter", page_margin: str = "normal") -> bytes:
+    """Engine 1 (OpenXML): Convert rich HTML content into a valid Microsoft Word (.docx) byte buffer."""
     parser = _HTMLToDocxParser()
     parser.feed(html_content or "<p></p>")
     parser.close()
 
     media_files: List[Tuple[str, str, bytes]] = []
     body_parts: List[str] = []
+    consecutive_blanks = 0
     for block in parser.blocks:
         if block["kind"] == "table":
+            consecutive_blanks = 0
             body_parts.append(_build_table_xml(block["rows"]))
         elif block["kind"] == "img":
+            consecutive_blanks = 0
             raw = resolve_image_bytes(block.get("src", ""))
             if raw:
                 try:
@@ -424,10 +459,27 @@ def html_to_docx_bytes(html_content: str, title: str = "Offer Letter") -> bytes:
                 except Exception:
                     pass
         else:
+            if block.get("kind") == "p":
+                plain = "".join(r.get("text", "") for r in block.get("runs", [])).replace("\u00a0", " ").strip()
+                if not plain:
+                    consecutive_blanks += 1
+                    if consecutive_blanks > 1 or not body_parts:
+                        continue
+                else:
+                    consecutive_blanks = 0
+            else:
+                consecutive_blanks = 0
             body_parts.append(_build_paragraph_xml(block))
 
     if not body_parts:
         body_parts.append("<w:p><w:r><w:t></w:t></w:r></w:p>")
+
+    mar_map = {
+        "compact": 720,
+        "wide": 1440,
+        "normal": 1080,
+    }
+    mar = mar_map.get((page_margin or "normal").strip().lower(), 1080)
 
     document_xml = (
         '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
@@ -435,7 +487,7 @@ def html_to_docx_bytes(html_content: str, title: str = "Offer Letter") -> bytes:
         "<w:body>"
         f"{''.join(body_parts)}"
         '<w:sectPr><w:pgSz w:w="12240" w:h="15840"/>'
-        '<w:pgMar w:top="1080" w:right="1080" w:bottom="1080" w:left="1080"/></w:sectPr>'
+        f'<w:pgMar w:top="{mar}" w:right="{mar}" w:bottom="{mar}" w:left="{mar}"/></w:sectPr>'
         "</w:body></w:document>"
     )
 
@@ -653,3 +705,187 @@ def docx_bytes_to_html(docx_bytes: bytes) -> str:
         html_parts.append("</ul>")
 
     return "".join(html_parts) or "<p></p>"
+
+
+# ---------------------------------------------------------------------------
+# Engine 2 (docxtpl + python-docx): Official Word (.docx) Template Engine
+# ---------------------------------------------------------------------------
+
+STANDARD_WORD_MERGE_KEYS = (
+    "offer_date",
+    "candidate_name",
+    "greeting_name",
+    "candidate_email",
+    "role_title",
+    "department",
+    "institution",
+    "company_name",
+    "salary",
+    "start_date",
+    "location",
+    "expiry_date",
+    "hr_name",
+    "hr_title",
+    "hr_email",
+)
+
+
+def inspect_docxtpl_bytes(template_bytes: bytes) -> Dict[str, Any]:
+    """Inspect a .docx template using python-docx & docxtpl and return variables + stats."""
+    if not template_bytes:
+        raise ValueError("Empty .docx file.")
+    doc = Document(io.BytesIO(template_bytes))
+    tpl = DocxTemplate(io.BytesIO(template_bytes))
+    try:
+        variables = sorted(str(v) for v in (tpl.get_undeclared_template_variables() or set()))
+    except Exception:
+        variables = []
+
+    paragraphs = [p.text.strip() for p in doc.paragraphs if (p.text or "").strip()]
+    return {
+        "variables": variables,
+        "paragraph_count": len(paragraphs),
+        "table_count": len(doc.tables),
+        "preview_snippet": " ".join(paragraphs[:3])[:220],
+    }
+
+
+def render_docxtpl_bytes(template_bytes: bytes, merge_data: Optional[Dict[str, Any]] = None) -> bytes:
+    """Engine 2 (docxtpl): Render an uploaded .docx template preserving headers, logos, tables & styles."""
+    if not template_bytes:
+        raise ValueError("Uploaded Word template is empty.")
+
+    tpl = DocxTemplate(io.BytesIO(template_bytes))
+    ctx: Dict[str, Any] = {k: "" for k in STANDARD_WORD_MERGE_KEYS}
+    for k, v in (merge_data or {}).items():
+        ctx[str(k)] = "" if v is None else str(v)
+
+    if not ctx.get("greeting_name") and ctx.get("candidate_name"):
+        ctx["greeting_name"] = ctx["candidate_name"].split()[0]
+
+    # Ensure every template variable exists cleanly in context so Jinja never raises UndefinedError
+    try:
+        undeclared = tpl.get_undeclared_template_variables() or set()
+    except Exception:
+        undeclared = set()
+
+    logo_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "static", "img", "hackerrank-logo.png")
+    for var_name in undeclared:
+        if var_name == "company_logo" and os.path.isfile(logo_path):
+            ctx[var_name] = InlineImage(tpl, logo_path, width=Inches(2.0))
+        elif var_name not in ctx:
+            ctx[var_name] = ""
+
+    tpl.render(ctx)
+    out = io.BytesIO()
+    tpl.save(out)
+    return out.getvalue()
+
+
+def build_starter_docxtpl_bytes() -> bytes:
+    """Use python-docx to build a crisp starter HackerRank .docx template with docxtpl {{tags}}."""
+    doc = Document()
+    for sec in doc.sections:
+        sec.top_margin = Inches(0.65)
+        sec.bottom_margin = Inches(0.65)
+        sec.left_margin = Inches(0.75)
+        sec.right_margin = Inches(0.75)
+
+    normal_style = doc.styles["Normal"]
+    normal_style.font.name = "Calibri"
+    normal_style.font.size = Pt(11)
+    normal_style.font.color.rgb = RGBColor(0x1E, 0x29, 0x3B)
+
+    logo_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "static", "img", "hackerrank-logo.png")
+    if os.path.isfile(logo_path):
+        p_logo = doc.add_paragraph()
+        p_logo.paragraph_format.space_after = Pt(4)
+        p_logo.add_run().add_picture(logo_path, width=Inches(2.0))
+
+    p_addr = doc.add_paragraph("184, Old Madras Rd, Indiranagar, Bengaluru 560038 · https://hackerrank.com/")
+    p_addr.paragraph_format.space_after = Pt(10)
+    for r in p_addr.runs:
+        r.font.size = Pt(9.5)
+        r.font.color.rgb = RGBColor(0x47, 0x55, 0x69)
+
+    p_date = doc.add_paragraph()
+    p_date.paragraph_format.space_after = Pt(6)
+    p_date.add_run("Date: ").bold = True
+    p_date.add_run("{{offer_date}}")
+
+    p_to = doc.add_paragraph()
+    p_to.paragraph_format.space_after = Pt(6)
+    p_to.add_run("To,\n").bold = True
+    p_to.add_run("{{candidate_name}}").bold = True
+
+    p_sub = doc.add_paragraph()
+    p_sub.paragraph_format.space_after = Pt(8)
+    p_sub.add_run("Subject: ").bold = True
+    p_sub.add_run("Offer Letter - {{company_name}} {{department}}")
+
+    p_dear = doc.add_paragraph()
+    p_dear.paragraph_format.space_after = Pt(6)
+    p_dear.add_run("Dear ")
+    p_dear.add_run("{{greeting_name}}").bold = True
+    p_dear.add_run(",")
+
+    p_intro = doc.add_paragraph(
+        "We are pleased to inform you that you have been selected as a {{role_title}} "
+        "for the {{company_name}} {{department}} at {{institution}}."
+    )
+    p_intro.paragraph_format.space_after = Pt(6)
+
+    p_role = doc.add_paragraph(
+        "As the {{role_title}}, you will lead the {{company_name}} Campus Crew Community at your institution "
+        "and serve as the primary point of contact between {{company_name}} and your campus."
+    )
+    p_role.paragraph_format.space_after = Pt(6)
+
+    p_hdr = doc.add_paragraph()
+    p_hdr.paragraph_format.space_before = Pt(4)
+    p_hdr.paragraph_format.space_after = Pt(4)
+    r_hdr = p_hdr.add_run("Roles & Responsibilities:")
+    r_hdr.bold = True
+
+    for item in (
+        "Lead and manage the {{company_name}} Campus Crew.",
+        "Organize and execute coding contests, workshops, hackathons, and awareness sessions.",
+        "Drive student participation in {{company_name}} challenges and initiatives.",
+        "Coordinate with the {{company_name}} team to plan and report campus activities.",
+    ):
+        pb = doc.add_paragraph(item, style="List Bullet")
+        pb.paragraph_format.space_after = Pt(2)
+
+    p_close = doc.add_paragraph(
+        "Congratulations and welcome to the {{company_name}} {{department}}."
+    )
+    p_close.paragraph_format.space_before = Pt(6)
+    p_close.paragraph_format.space_after = Pt(10)
+
+    p_sign = doc.add_paragraph()
+    p_sign.paragraph_format.space_after = Pt(2)
+    p_sign.add_run("Best regards,\n")
+    p_sign.add_run("{{hr_name}}\n").bold = True
+    p_sign.add_run("{{hr_title}}\n{{company_name}}")
+
+    buf = io.BytesIO()
+    doc.save(buf)
+    return buf.getvalue()
+
+
+def generate_dual_word_docx(
+    *,
+    engine: str = "auto",
+    html_content: str = "",
+    merge_data: Optional[Dict[str, Any]] = None,
+    template_bytes: Optional[bytes] = None,
+    title: str = "Offer Letter",
+    page_margin: str = "normal",
+) -> Tuple[bytes, str]:
+    """Unified Dual Word Engine: routes between docxtpl (.docx template) & OpenXML (HTML)."""
+    mode = (engine or "auto").strip().lower()
+    if mode in ("docxtpl", "template") or (mode == "auto" and template_bytes):
+        if not template_bytes:
+            raise ValueError("No Word (.docx) template selected for docxtpl engine.")
+        return render_docxtpl_bytes(template_bytes, merge_data), "docxtpl"
+    return html_to_docx_bytes(html_content, title=title, page_margin=page_margin), "openxml"
