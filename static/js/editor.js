@@ -413,6 +413,8 @@
     }
     const savedPrefs = JSON.parse(localStorage.getItem("offer_studio_prefs_v2") || "null");
     if (savedPrefs && typeof savedPrefs === "object") {
+      if (savedPrefs.active_offer_id) activeOfferId = savedPrefs.active_offer_id;
+      if (savedPrefs.active_offer_status) activeOfferStatus = savedPrefs.active_offer_status;
       const pm = savedPrefs.page_margin || "normal";
       const pmSel = document.getElementById("pageMarginSelect");
       if (pmSel) pmSel.value = pm;
@@ -1007,8 +1009,15 @@
     }, 100);
   });
 
-  // Save Draft to SQLite
+  // Save Draft (single active edition — updates in-place instead of creating duplicates)
+  let isSavingDraft = false;
   document.getElementById("btnSaveDraft").addEventListener("click", async () => {
+    if (isSavingDraft) return;
+    isSavingDraft = true;
+    const btn = document.getElementById("btnSaveDraft");
+    const ribbonBtn = document.getElementById("btnRibbonSaveWord");
+    if (btn) btn.disabled = true;
+    if (ribbonBtn) ribbonBtn.disabled = true;
     const mergeData = getMergeData();
     try {
       const res = await fetch("/api/offers", {
@@ -1026,12 +1035,17 @@
       if (!res.ok) throw new Error(data.error || "Could not save draft");
       activeOfferId = data.offer.id;
       activeOfferStatus = data.offer.status || "Draft";
-      saveIndicator.textContent = "Saved to workspace";
-      showToast("Draft saved");
+      saveMergePrefs();
+      saveIndicator.textContent = "Saved (Single Edition)";
+      showToast("Draft updated cleanly");
       loadOffers();
       if (window.OfferStudio && window.OfferStudio.onStateChanged) window.OfferStudio.onStateChanged();
     } catch (err) {
       showToast(err.message);
+    } finally {
+      isSavingDraft = false;
+      if (btn) btn.disabled = false;
+      if (ribbonBtn) ribbonBtn.disabled = false;
     }
   });
 
@@ -1584,6 +1598,8 @@
       if (!res.ok) throw new Error(data.error || "Send failed");
 
       activeOfferId = data.offer.id;
+      activeOfferStatus = data.offer.status || "Sent";
+      saveMergePrefs();
       fb.hidden = false;
       fb.className = "feedback-box ok";
       fb.innerHTML = buildVerificationReceiptHtml(data.verification);
@@ -1654,6 +1670,7 @@
           if (String(activeOfferId) === String(id)) {
             activeOfferId = null;
             activeOfferStatus = "Draft";
+            saveMergePrefs();
           }
           loadOffers();
           showToast(delData.recycle_bin ? "Moved to Recycle Bin (30-day restore)" : "Offer deleted");
@@ -1675,6 +1692,7 @@
         inp.value = m[inp.dataset.merge];
       }
     });
+    saveMergePrefs();
     setMode(false);
     updateStats();
     if (window.OfferStudio && window.OfferStudio.applyLockedClauseGuards) {

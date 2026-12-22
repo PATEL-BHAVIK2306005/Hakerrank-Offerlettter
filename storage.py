@@ -489,6 +489,29 @@ def upsert_offer(
     now = _now_iso()
     clean_merge = dict(merge_data or {})
     existing = get_offer_by_id(offer_id) if offer_id is not None and str(offer_id).strip() != "" else None
+
+    # Enforce single active Draft edition (prevent duplicate "Jordan Taylor DRAFT" copies on save/reload)
+    if not existing:
+        target_email = (candidate_email or "").strip().lower()
+        target_name = (candidate_name or "").strip().lower()
+        is_draft_save = (status or "Draft").strip().lower() == "draft" and not mark_sent
+        for cand_offer in list_offers():
+            if cand_offer.get("is_deleted"):
+                continue
+            c_status = (cand_offer.get("status") or "").strip().lower()
+            c_email = (cand_offer.get("candidate_email") or "").strip().lower()
+            c_name = (cand_offer.get("candidate_name") or "").strip().lower()
+            if c_status != "draft":
+                continue
+            if target_email and c_email == target_email:
+                existing = cand_offer
+                offer_id = cand_offer.get("id")
+                break
+            if is_draft_save and not target_email and (not c_email or c_name == target_name):
+                existing = cand_offer
+                offer_id = cand_offer.get("id")
+                break
+
     prev_meta = (existing or {}).get("merge_data", {}).get("__meta")
     next_meta: Dict[str, Any] = dict(prev_meta if isinstance(prev_meta, dict) else {})
     if not existing:
