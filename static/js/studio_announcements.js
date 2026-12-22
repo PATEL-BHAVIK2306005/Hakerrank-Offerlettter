@@ -16,6 +16,8 @@
   let pollBuilderFields = [];
   let formBuilderFields = [];
   let savedEmailTemplates = [];
+  let selectedRespToken = "__all__";
+  let lastCombinedExportRows = [];
 
   const isEmail = (v) => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test((v || "").trim());
 
@@ -576,7 +578,6 @@
 
       const pollTokInp = document.getElementById("pollEditingToken");
       const formTokInp = document.getElementById("formEditingToken");
-      const respSel = document.getElementById("respPollSelect");
 
       const onlyPolls = pollsList.filter((p) => p.mode === "poll");
       const curPoll = (selectTok && onlyPolls.some((p) => p.token === selectTok))
@@ -590,14 +591,66 @@
         : ((formTokInp?.value && onlyForms.some((p) => p.token === formTokInp.value)) ? formTokInp.value : "");
       renderSelectorCards("form", onlyForms, "formCardsList", "formEditingToken", curForm);
 
-      if (respSel) {
-        const cur = respSel.value || "__all__";
-        respSel.innerHTML = '<option value="__all__">All Polls &amp; Response Forms (Grouped by Form)</option>' +
-          pollsList.map((p) => `<option value="${esc(p.token)}">[${p.mode === "form" ? "Form" : "Poll"}] ${esc(p.title)} · ${p.total_responses || 0} resp (${esc(p.token)})</option>`).join("");
-        if (cur !== "__all__" && pollsList.some((p) => p.token === cur)) respSel.value = cur;
-        else respSel.value = "__all__";
+      if (selectedRespToken !== "__all__" && !pollsList.some((p) => p.token === selectedRespToken)) {
+        selectedRespToken = "__all__";
       }
+      renderResponseWidgets(pollsList);
     } catch (_) {}
+  }
+
+  function renderResponseWidgets(items) {
+    const box = document.getElementById("respFormWidgets");
+    if (!box) return;
+    const list = items || pollsList || [];
+    const totalAllResp = list.reduce((sum, p) => sum + Number(p.total_responses || 0), 0);
+
+    box.innerHTML = "";
+    const allCard = document.createElement("div");
+    allCard.dataset.respWidget = "__all__";
+    const allActive = selectedRespToken === "__all__";
+    allCard.style.cssText = allActive
+      ? "cursor:pointer;border:1px solid #00ea64;background:rgba(0,234,100,0.16);border-radius:9px;padding:8px 10px;display:flex;flex-direction:column;justify-content:space-between;gap:5px;transition:border-color .15s,background .15s;"
+      : "cursor:pointer;border:1px solid rgba(34,197,94,0.28);background:rgba(4,20,12,0.68);border-radius:9px;padding:8px 10px;display:flex;flex-direction:column;justify-content:space-between;gap:5px;transition:border-color .15s,background .15s;";
+    allCard.innerHTML = `
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;">
+        <span style="font-size:12px;font-weight:700;color:#86efac;">All Together</span>
+        <span style="font-size:10px;font-weight:700;padding:1px 6px;border-radius:999px;background:rgba(0,234,100,0.22);color:#86efac;">${totalAllResp} resp</span>
+      </div>
+      <span style="font-size:10px;color:#94a3b8;">${list.length} Poll(s) &amp; Form(s)</span>
+    `;
+    allCard.addEventListener("click", () => {
+      selectedRespToken = "__all__";
+      renderResponseWidgets(pollsList);
+      loadPollResponses();
+    });
+    box.appendChild(allCard);
+
+    list.forEach((p) => {
+      const respCount = Number(p.total_responses || 0);
+      const isAct = selectedRespToken === p.token;
+      const isPoll = p.mode !== "form";
+      const card = document.createElement("div");
+      card.dataset.respWidget = p.token;
+      card.style.cssText = isAct
+        ? "cursor:pointer;border:1px solid #00ea64;background:rgba(0,234,100,0.16);border-radius:9px;padding:8px 10px;display:flex;flex-direction:column;justify-content:space-between;gap:5px;transition:border-color .15s,background .15s;"
+        : "cursor:pointer;border:1px solid rgba(34,197,94,0.22);background:rgba(4,20,12,0.68);border-radius:9px;padding:8px 10px;display:flex;flex-direction:column;justify-content:space-between;gap:5px;transition:border-color .15s,background .15s;";
+      card.innerHTML = `
+        <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:6px;">
+          <span style="font-size:12px;font-weight:600;color:#f8fafc;line-height:1.25;word-break:break-word;">${esc(p.title || p.token)}</span>
+          <span style="font-size:10px;font-weight:700;padding:1px 6px;border-radius:999px;background:rgba(0,234,100,0.12);color:#86efac;flex-shrink:0;">${isPoll ? "Poll" : "Form"}</span>
+        </div>
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;">
+          <span style="font-size:10px;color:#94a3b8;font-family:monospace;">${esc(p.token)}</span>
+          <span style="font-size:10px;font-weight:700;padding:1px 6px;border-radius:999px;${respCount > 0 ? "background:rgba(0,234,100,0.22);color:#86efac;" : "background:rgba(148,163,184,0.14);color:#cbd5e1;"}">${respCount} resp</span>
+        </div>
+      `;
+      card.addEventListener("click", () => {
+        selectedRespToken = p.token;
+        renderResponseWidgets(pollsList);
+        loadPollResponses();
+      });
+      box.appendChild(card);
+    });
   }
 
   function loadPollIntoEditor(mode, token) {
@@ -687,65 +740,15 @@
     S().showToast("Link & Corner QR attached to Announcement Email!");
   }
 
-  function renderResponseGroupCard(group) {
-    const poll = group.poll || {};
-    const fields = group.fields || poll.fields_json || [];
-    const rows = group.responses || [];
-    const isPoll = poll.mode !== "form";
-    const total = Number(group.total ?? rows.length);
-    const tok = poll.token || "";
-
-    const card = document.createElement("div");
-    card.style.cssText = "border:1px solid rgba(34,197,94,0.22);border-radius:10px;background:rgba(4,20,12,0.72);padding:10px 12px;";
-
-    const head = document.createElement("div");
-    head.style.cssText = "display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:8px;";
-    head.innerHTML = `
-      <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-        <span style="font-size:11px;font-weight:700;padding:2px 8px;border-radius:999px;background:rgba(0,234,100,0.14);color:#86efac;border:1px solid rgba(0,234,100,0.28);">${isPoll ? "Poll" : "Form"}</span>
-        <strong style="color:#f8fafc;font-size:13px;">${esc(poll.title || tok)}</strong>
-        <span style="font-size:11px;color:#94a3b8;">${esc(tok)}</span>
-        <span style="font-size:11px;color:#4ade80;font-weight:600;">${total} response(s)</span>
-      </div>
-      <div style="display:flex;gap:6px;align-items:center;">
-        <a href="/api/polls/${encodeURIComponent(tok)}/export.csv" class="btn btn-secondary btn-sm" style="text-decoration:none;">Export CSV</a>
-      </div>
-    `;
-    card.appendChild(head);
-
-    if (!rows.length) {
-      const empty = document.createElement("div");
-      empty.style.cssText = "font-size:12px;color:#94a3b8;padding:4px 2px;";
-      empty.textContent = "No submissions yet for this form.";
-      card.appendChild(empty);
-      return card;
-    }
-
-    const wrap = document.createElement("div");
-    wrap.className = "ann-mini-table-wrap";
-    wrap.style.maxHeight = "240px";
-    const colsHtml = (isPoll ? "<th>Choice</th>" : "") + fields.map((f) => `<th>${esc(f.label)}</th>`).join("") + "<th>Time</th>";
-    const bodyHtml = rows.map((r) => {
-      const ans = r.answers_json || {};
-      const choiceCell = isPoll ? `<td><strong>${esc(r.choice)}</strong></td>` : "";
-      const fieldCells = fields.map((f) => `<td>${esc(ans[f.key] || (f.key === "note" ? ans.note : "") || "-")}</td>`).join("");
-      return `<tr>${choiceCell}${fieldCells}<td>${esc(r.created_at || "")}</td></tr>`;
-    }).join("");
-    wrap.innerHTML = `<table class="ann-mini-table"><thead><tr>${colsHtml}</tr></thead><tbody>${bodyHtml}</tbody></table>`;
-    card.appendChild(wrap);
-    return card;
-  }
-
   async function loadPollResponses() {
-    const tok = document.getElementById("respPollSelect")?.value || "__all__";
+    const tok = selectedRespToken || "__all__";
     const summaryEl = document.getElementById("respSummaryStrip");
-    const container = document.getElementById("respGroupsContainer");
-    const exportBtn = document.getElementById("btnExportPollCsv");
+    const thead = document.getElementById("respTableHead");
+    const tbody = document.getElementById("respTableBody");
     const digestBtn = document.getElementById("btnSendPollPendingNow");
-    if (!container) return;
+    if (!thead || !tbody) return;
 
     if (tok === "__all__") {
-      if (exportBtn) exportBtn.hidden = true;
       if (digestBtn) digestBtn.hidden = true;
       const res = await fetch("/api/polls/all-responses");
       const data = await res.json();
@@ -754,19 +757,57 @@
         return;
       }
       const groups = data.groups || [];
+      if (groups.length) {
+        pollsList = groups.map((g) => ({
+          ...(g.poll || {}),
+          total_responses: Number(g.total || 0),
+          eligible_count: Number(g.eligible_total || 0),
+          pending_count: Number(g.pending_for_batch || 0),
+        }));
+        renderResponseWidgets(pollsList);
+      }
+      const flatRows = [];
+      groups.forEach((g) => {
+        const poll = g.poll || {};
+        const fields = g.fields || poll.fields_json || [];
+        (g.responses || []).forEach((r) => {
+          flatRows.push({ poll, fields, r });
+        });
+      });
+      // Sort newest submission first across all forms
+      flatRows.sort((a, b) => String(b.r.created_at || "").localeCompare(String(a.r.created_at || "")));
+      lastCombinedExportRows = flatRows;
+
       if (summaryEl) {
-        summaryEl.textContent = `Showing ${data.total_forms || groups.length} Poll(s) & Form(s) · ${data.total_responses || 0} total response(s) collected.`;
+        summaryEl.textContent = `Showing ${flatRows.length} response(s) together across ${data.total_forms || groups.length} Poll(s) & Form(s). Click any widget above to filter.`;
       }
-      container.innerHTML = "";
-      if (!groups.length) {
-        container.innerHTML = '<div class="empty-hint">No Polls or Response Forms created yet.</div>';
-        return;
-      }
-      groups.forEach((g) => container.appendChild(renderResponseGroupCard(g)));
+      thead.innerHTML = "<tr><th>Form / Poll</th><th>Choice</th><th>Respondent Details</th><th>Time</th></tr>";
+      tbody.innerHTML = flatRows.length
+        ? flatRows.map(({ poll, fields, r }) => {
+            const ans = r.answers_json || {};
+            const isPoll = poll.mode !== "form";
+            const detailsParts = fields
+              .map((f) => {
+                const v = (ans[f.key] || (f.key === "note" ? ans.note : "") || "").toString().trim();
+                return v ? `<span style="color:#94a3b8;">${esc(f.label)}:</span> ${esc(v)}` : "";
+              })
+              .filter(Boolean)
+              .join("<br>");
+            return `<tr>
+              <td>
+                <span style="font-size:10px;font-weight:700;padding:1px 6px;border-radius:999px;background:rgba(0,234,100,0.14);color:#86efac;">${isPoll ? "Poll" : "Form"}</span>
+                <strong>${esc(poll.title || poll.token)}</strong><br>
+                <span style="font-size:10px;color:#94a3b8;font-family:monospace;">${esc(poll.token)}</span>
+              </td>
+              <td><strong>${esc(r.choice || "Submitted")}</strong></td>
+              <td style="font-size:12px;line-height:1.45;">${detailsParts || esc(r.respondent_email || "-")}</td>
+              <td style="white-space:nowrap;">${esc(r.created_at || "")}</td>
+            </tr>`;
+          }).join("")
+        : '<tr><td colspan="4" style="color:#94a3b8;padding:12px;">No responses submitted yet across any Poll or Form.</td></tr>';
       return;
     }
 
-    if (exportBtn) exportBtn.hidden = false;
     if (digestBtn) digestBtn.hidden = false;
     const res = await fetch(`/api/polls/${encodeURIComponent(tok)}/responses`);
     const data = await res.json();
@@ -777,17 +818,20 @@
     const poll = data.poll || {};
     const rows = data.responses || [];
     const fields = poll.fields_json || [];
+    const isPoll = poll.mode !== "form";
     const errNote = poll.last_digest_error ? ` · Last email warning: ${poll.last_digest_error}` : "";
     if (summaryEl) {
-      summaryEl.textContent = `${poll.title || tok} · Total: ${data.total || 0} · Eligible: ${data.eligible_total || 0}${errNote}`;
+      summaryEl.textContent = `${poll.title || tok} (${tok}) · ${data.total || 0} response(s) · Click "All Together" widget to view combined table${errNote}`;
     }
-    container.innerHTML = "";
-    container.appendChild(renderResponseGroupCard({
-      poll,
-      fields,
-      responses: rows,
-      total: data.total || rows.length,
-    }));
+    thead.innerHTML = `<tr>${isPoll ? "<th>Choice</th>" : ""}${fields.map((f) => `<th>${esc(f.label)}</th>`).join("")}<th>Time</th></tr>`;
+    tbody.innerHTML = rows.length
+      ? rows.map((r) => {
+          const ans = r.answers_json || {};
+          const choiceCell = isPoll ? `<td><strong>${esc(r.choice)}</strong></td>` : "";
+          const fieldCells = fields.map((f) => `<td>${esc(ans[f.key] || (f.key === "note" ? ans.note : "") || "-")}</td>`).join("");
+          return `<tr>${choiceCell}${fieldCells}<td style="white-space:nowrap;">${esc(r.created_at || "")}</td></tr>`;
+        }).join("")
+      : `<tr><td colspan="${fields.length + (isPoll ? 2 : 1)}" style="color:#94a3b8;padding:12px;">No submissions yet for ${esc(poll.title || tok)}.</td></tr>`;
   }
 
   // -------------------------------------------------------------------------
@@ -1188,17 +1232,47 @@
   document.getElementById("btnDeletePoll")?.addEventListener("click", () => handleDeletePollOrForm("poll"));
   document.getElementById("btnDeleteForm")?.addEventListener("click", () => handleDeletePollOrForm("form"));
 
-  document.getElementById("respPollSelect")?.addEventListener("change", loadPollResponses);
   document.getElementById("btnRefreshPollResponses")?.addEventListener("click", async () => {
     await refreshPollsMetadata();
     await loadPollResponses();
   });
   document.getElementById("btnExportPollCsv")?.addEventListener("click", () => {
-    const tok = document.getElementById("respPollSelect")?.value;
-    if (tok && tok !== "__all__") window.location.href = `/api/polls/${encodeURIComponent(tok)}/export.csv`;
+    const tok = selectedRespToken || "__all__";
+    if (tok !== "__all__") {
+      window.location.href = `/api/polls/${encodeURIComponent(tok)}/export.csv`;
+      return;
+    }
+    if (!lastCombinedExportRows.length) {
+      S().showToast("No responses available to export yet.");
+      return;
+    }
+    const csvCell = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
+    const lines = ["Form Title,Token,Type,Choice,Respondent Email,Details,Time"];
+    lastCombinedExportRows.forEach(({ poll, fields, r }) => {
+      const ans = r.answers_json || {};
+      const detail = fields.map((f) => `${f.label}: ${ans[f.key] || ""}`).filter(Boolean).join(" | ");
+      lines.push([
+        csvCell(poll.title || poll.token),
+        csvCell(poll.token),
+        csvCell(poll.mode || "poll"),
+        csvCell(r.choice || "Submitted"),
+        csvCell(r.respondent_email || ""),
+        csvCell(detail),
+        csvCell(r.created_at || ""),
+      ].join(","));
+    });
+    const blob = new Blob([lines.join("\n")], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "all_poll_form_responses.csv";
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
   });
   document.getElementById("btnSendPollPendingNow")?.addEventListener("click", async () => {
-    const tok = document.getElementById("respPollSelect")?.value;
+    const tok = selectedRespToken || "__all__";
     if (!tok || tok === "__all__") return;
     const btn = document.getElementById("btnSendPollPendingNow");
     btn.disabled = true;

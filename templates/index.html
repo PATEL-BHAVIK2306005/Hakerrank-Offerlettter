@@ -1409,19 +1409,23 @@
           </div>
         </div>
 
-        <!-- Subtab D: Admin Portal Poll & Form Responses Viewer (Grouped by Form) -->
+        <!-- Subtab D: Admin Portal Poll & Form Responses Viewer (Widget Filter + Unified Table) -->
         <div data-ann-subpanel="responses" hidden>
           <div class="db-subpanel">
             <div class="db-subpanel-head" style="flex-wrap:wrap;gap:8px;">
-              <select id="respPollSelect" style="flex:1;min-width:220px;">
-                <option value="__all__">All Polls &amp; Response Forms (Grouped by Form)</option>
-              </select>
+              <strong style="margin-right:auto;">Poll &amp; Form Responses</strong>
               <button type="button" class="btn btn-secondary btn-sm" id="btnRefreshPollResponses">Refresh</button>
-              <button type="button" class="btn btn-secondary btn-sm" id="btnExportPollCsv" hidden>Export CSV</button>
+              <button type="button" class="btn btn-secondary btn-sm" id="btnExportPollCsv">Export CSV</button>
               <button type="button" class="btn btn-primary btn-sm" id="btnSendPollPendingNow" hidden>Send Digest Now</button>
             </div>
-            <div id="respSummaryStrip" class="db-mini-item-sub" style="margin-bottom:10px;">Showing responses grouped by each Poll and Response Form.</div>
-            <div id="respGroupsContainer" class="db-list-scroll" style="max-height:360px;display:flex;flex-direction:column;gap:12px;"></div>
+            <div id="respFormWidgets" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(175px,1fr));gap:8px;max-height:145px;overflow-y:auto;padding:2px;margin-bottom:10px;"></div>
+            <div id="respSummaryStrip" class="db-mini-item-sub" style="margin-bottom:8px;">Showing all responses together. Click any Poll/Form widget above to filter.</div>
+            <div class="ann-mini-table-wrap" style="max-height:300px;">
+              <table class="ann-mini-table" id="respUnifiedTable">
+                <thead id="respTableHead"></thead>
+                <tbody id="respTableBody"></tbody>
+              </table>
+            </div>
           </div>
         </div>
       </div>
