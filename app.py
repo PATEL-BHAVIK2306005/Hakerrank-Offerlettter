@@ -3117,7 +3117,11 @@ def _render_recipient_greeting(greeting_tpl: str, recipient_name: str, recipient
     safe_univ = recipient_university.strip()
     tpl = (greeting_tpl or "").strip()
     if not tpl:
-        return f"Hello {safe_name}, greetings from {safe_univ}!" if safe_univ else f"Hi {safe_name},"
+        return (
+            f"Hello {safe_name} from {safe_univ}, hope you're doing great! Warm greetings from the HackerRank Campus Crew Team."
+            if safe_univ
+            else f"Hello {safe_name}, hope you're doing great! Warm greetings from the HackerRank Campus Crew Team."
+        )
     if safe_univ:
         return (
             tpl.replace("{{name}}", safe_name)
@@ -3126,10 +3130,11 @@ def _render_recipient_greeting(greeting_tpl: str, recipient_name: str, recipient
             .replace("{{University}}", safe_univ)
             .strip()
         )
-    # Remove university phrase cleanly if no university on record for this row
-    cleaned = re.sub(r"\s*(from|at|@|-|·|,)?\s*\{\{\s*university\s*\}\}[!.,]?", "", tpl, flags=re.IGNORECASE).strip()
+    # Preserve trailing comma cleanly when stripping optional university preposition phrase
+    cleaned = re.sub(r"\s+(?:from|at|of|representing|@|-|·)\s*\{\{\s*university\s*\}\}", "", tpl, flags=re.IGNORECASE)
+    cleaned = re.sub(r",?\s*\{\{\s*university\s*\}\}[!.]?", "", cleaned, flags=re.IGNORECASE)
     cleaned = cleaned.replace("{{name}}", safe_name).replace("{{Name}}", safe_name).strip()
-    return cleaned or f"Hi {safe_name},"
+    return cleaned or f"Hello {safe_name},"
 
 
 def _apply_merge_vars(raw: str, safe_name: str, safe_univ: str) -> str:
