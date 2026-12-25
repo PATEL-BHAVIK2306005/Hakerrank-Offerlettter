@@ -739,11 +739,34 @@
   });
 
   // Template switcher
+  function applyCandidateTabVisibilityForTemplate(tplKey) {
+    const isCompletion = tplKey === "completion";
+    const internalTabBtn = document.querySelector('[data-data-tab="internal"]');
+    const essentialTabBtn = document.querySelector('[data-data-tab="essential"]');
+    const internalPanel = document.querySelector('[data-tab-panel="internal"]');
+    const essentialPanel = document.querySelector('[data-tab-panel="essential"]');
+    if (internalTabBtn) internalTabBtn.hidden = isCompletion;
+    if (isCompletion) {
+      if (essentialTabBtn) {
+        essentialTabBtn.classList.add("active");
+        essentialTabBtn.setAttribute("aria-selected", "true");
+      }
+      if (internalTabBtn) {
+        internalTabBtn.classList.remove("active");
+        internalTabBtn.setAttribute("aria-selected", "false");
+      }
+      if (essentialPanel) essentialPanel.hidden = false;
+      if (internalPanel) internalPanel.hidden = true;
+    }
+  }
+
   document.querySelectorAll(".tpl-btn").forEach((btn) => {
     btn.addEventListener("click", () => {
       document.querySelectorAll(".tpl-btn").forEach((b) => b.classList.remove("active"));
       btn.classList.add("active");
-      editor.innerHTML = TEMPLATES[btn.dataset.template].trim();
+      const tplKey = btn.dataset.template;
+      editor.innerHTML = TEMPLATES[tplKey].trim();
+      applyCandidateTabVisibilityForTemplate(tplKey);
       markUnsaved();
       updateStats();
       syncPreviewIfActive();
