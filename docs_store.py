@@ -10,6 +10,7 @@ Rules enforced:
 
 from __future__ import annotations
 
+import base64
 import hashlib
 import io
 import json
@@ -105,7 +106,82 @@ def validate_docx_upload(filename: str, raw: bytes) -> None:
         raise ValueError(f"Corrupted or invalid .docx file: {exc}") from exc
 
 
+_SB_INDEX_KEY = "superdoc_files_index_v1"
+
+
+def _cloud_sync_enabled() -> bool:
+    # Keep pytest isolated whenever DOCS_STORAGE_DIR points to a custom temp folder
+    if os.getenv("PYTEST_CURRENT_TEST"):
+        return False
+    try:
+        from vault_store import _sb_table_ready
+        return bool(_sb_table_ready("studio_settings"))
+    except Exception:
+        return False
+
+
+def _cloud_load_index() -> Optional[Dict[str, Any]]:
+    if not _cloud_sync_enabled():
+        return None
+    try:
+        from vault_store import _invalidate_aux_cache, get_setting
+        _invalidate_aux_cache("studio_settings")
+        raw = get_setting(_SB_INDEX_KEY, "")
+        if not raw:
+            return None
+        data = json.loads(raw)
+        if isinstance(data, dict) and isinstance(data.get("docs"), dict):
+            return data
+    except Exception:
+        pass
+    return None
+
+
+def _cloud_save_index(data: Dict[str, Any]) -> None:
+    if not _cloud_sync_enabled():
+        return
+    try:
+        from vault_store import set_setting
+        set_setting(_SB_INDEX_KEY, json.dumps(data, ensure_ascii=False), actor="superdoc")
+    except Exception:
+        pass
+
+
+def _cloud_save_version_bytes(doc_id: str, version: int, raw_bytes: bytes) -> None:
+    if not _cloud_sync_enabled():
+        return
+    # Safe cap (~5 MB binary ≈ 6.7 MB base64) for studio_settings row
+    if len(raw_bytes) > 5 * 1024 * 1024:
+        return
+    try:
+        from vault_store import set_setting
+        set_setting(
+            f"superdoc_bin::{doc_id}::v{int(version)}",
+            base64.b64encode(raw_bytes).decode("ascii"),
+            actor="superdoc",
+        )
+    except Exception:
+        pass
+
+
+def _cloud_load_version_bytes(doc_id: str, version: int) -> Optional[bytes]:
+    if not _cloud_sync_enabled():
+        return None
+    try:
+        from vault_store import _invalidate_aux_cache, get_setting
+        _invalidate_aux_cache("studio_settings")
+        b64 = get_setting(f"superdoc_bin::{doc_id}::v{int(version)}", "")
+        if not b64:
+            return None
+        return base64.b64decode(b64)
+    except Exception:
+        return None
+
+
 def _load_index() -> Dict[str, Any]:
+    cloud = _cloud_load_index()
+    if cloud is not None:
+        return cloud
     path = _index_path()
     if not path.is_file():
         return {"docs": {}}
@@ -123,6 +199,7 @@ def _save_index(data: Dict[str, Any]) -> None:
     tmp = path.with_suffix(".json.tmp")
     tmp.write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
     os.replace(tmp, path)
+    _cloud_save_index(data)
 
 
 def _doc_dir(doc_id: str) -> Path:
@@ -161,6 +238,7 @@ def create_doc(
 
     with _LOCK:
         _version_file_path(doc_id, version).write_bytes(raw_bytes)
+        _cloud_save_version_bytes(doc_id, version, raw_bytes)
         rec: Dict[str, Any] = {
             "id": doc_id,
             "title": (title or os.path.splitext(safe_name)[0]).strip()[:120],
@@ -214,9 +292,16 @@ def get_doc_bytes(doc_id: str, version: Optional[int] = None) -> Tuple[bytes, Di
         raise FileNotFoundError("Document not found.")
     ver = int(version) if version is not None else int(rec.get("current_version") or 1)
     path = _version_file_path(doc_id, ver)
-    if not path.is_file():
-        raise FileNotFoundError(f"Version v{ver} file not found on disk.")
-    return path.read_bytes(), rec, ver
+    if path.is_file():
+        return path.read_bytes(), rec, ver
+    cloud_bytes = _cloud_load_version_bytes(doc_id, ver)
+    if cloud_bytes is not None:
+        try:
+            path.write_bytes(cloud_bytes)
+        except OSError:
+            pass
+        return cloud_bytes, rec, ver
+    raise FileNotFoundError(f"Version v{ver} file not found on disk or cloud storage.")
 
 
 def save_new_version(
@@ -237,6 +322,7 @@ def save_new_version(
         now = _now_iso()
         sha = hashlib.sha256(raw_bytes).hexdigest()
         _version_file_path(doc_id, new_ver).write_bytes(raw_bytes)
+        _cloud_save_version_bytes(doc_id, new_ver, raw_bytes)
 
         rec["current_version"] = new_ver
         rec["doc_key"] = new_key
