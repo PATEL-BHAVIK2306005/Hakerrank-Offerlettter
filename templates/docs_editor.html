@@ -3,79 +3,204 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>{{ doc.title }} — ONLYOFFICE DOCX Editor</title>
+  <title>{{ doc.title }} — SuperDoc DOCX Editor</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='vendor/superdoc/superdoc.min.css') }}" />
   <style>
-    html, body { margin: 0; padding: 0; height: 100%; overflow: hidden; font-family: "Segoe UI", system-ui, sans-serif; background: #04120b; color: #f1f5f9; }
-    .bar { height: 46px; display: flex; align-items: center; justify-content: space-between; padding: 0 14px; background: #06180f; border-bottom: 1px solid rgba(34,197,94,0.28); gap: 10px; }
-    .btn { cursor: pointer; border-radius: 7px; border: 1px solid rgba(34,197,94,0.3); background: #0f291c; color: #f1f5f9; padding: 5px 11px; font-size: 12.5px; font-weight: 600; text-decoration: none; }
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      height: 100%;
+      overflow: hidden;
+      font-family: "Segoe UI", system-ui, sans-serif;
+      background: #0b1610;
+      color: #f1f5f9;
+      display: flex;
+      flex-direction: column;
+    }
+    .top-bar {
+      height: 50px;
+      flex-shrink: 0;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 16px;
+      background: #05160d;
+      border-bottom: 1px solid rgba(34, 197, 94, 0.28);
+      gap: 12px;
+    }
+    .left { display: flex; align-items: center; gap: 10px; min-width: 0; }
+    .title { font-weight: 700; font-size: 14.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .ver-badge {
+      font-size: 11px;
+      font-weight: 700;
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: rgba(0, 234, 100, 0.14);
+      color: #86efac;
+      border: 1px solid rgba(0, 234, 100, 0.35);
+      flex-shrink: 0;
+    }
+    .status-text { font-size: 12px; color: #94a3b8; white-space: nowrap; }
+    .actions { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
+    .btn {
+      cursor: pointer;
+      border-radius: 7px;
+      border: 1px solid rgba(34, 197, 94, 0.32);
+      background: #0f291c;
+      color: #f1f5f9;
+      padding: 6px 12px;
+      font-size: 12.5px;
+      font-weight: 600;
+      text-decoration: none;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
     .btn:hover { border-color: #00ea64; }
+    .btn:disabled { opacity: 0.6; cursor: not-allowed; }
     .btn-primary { background: #00ea64; color: #052212; border-color: #00ea64; }
-    #editorHost { width: 100%; height: calc(100vh - 46px); background: #e2e8f0; }
-    .offline { padding: 40px 24px; max-width: 680px; margin: 60px auto; background: #091d13; border: 1px solid rgba(245,158,11,0.45); border-radius: 14px; color: #fde68a; line-height: 1.6; }
+    #superdoc-toolbar {
+      flex-shrink: 0;
+      background: #ffffff;
+      border-bottom: 1px solid #cbd5e1;
+      z-index: 10;
+    }
+    #superdoc-editor-wrap {
+      flex: 1;
+      overflow: auto;
+      background: #e2e8f0;
+      padding: 16px 0 40px;
+    }
+    #superdoc-editor {
+      min-height: 100%;
+    }
+    #toast {
+      position: fixed;
+      right: 20px;
+      bottom: 20px;
+      background: #062816;
+      border: 1px solid #00ea64;
+      color: #ecfdf5;
+      padding: 10px 16px;
+      border-radius: 10px;
+      font-size: 13px;
+      z-index: 9999;
+    }
+    #toast[hidden] { display: none; }
   </style>
 </head>
 <body>
-  <div class="bar">
-    <div style="display:flex;align-items:center;gap:10px;min-width:0;">
+  <header class="top-bar">
+    <div class="left">
       <a href="/docs" class="btn">← Docs</a>
-      <strong style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">{{ doc.title }}</strong>
-      <span style="font-size:11.5px;color:#86efac;">v{{ doc.current_version }}</span>
-      <span style="font-size:11px;color:#94a3b8;font-family:monospace;">key: {{ doc.doc_key }}</span>
+      <span class="title">{{ doc.title }}</span>
+      <span class="ver-badge" id="verBadge">v{{ doc.current_version }}</span>
+      <span class="status-text" id="saveStatus">Loading document...</span>
     </div>
-    <div style="display:flex;gap:6px;">
-      <a class="btn" href="/api/docs/{{ doc.id }}/download">Download .docx</a>
-      <button type="button" class="btn btn-primary" id="btnExportPdf">Export PDF</button>
+    <div class="actions">
+      <a class="btn" id="btnDownloadDocx" href="/api/docs/{{ doc.id }}/download">Download .docx</a>
+      <button type="button" class="btn btn-primary" id="btnSaveDoc">Save</button>
     </div>
+  </header>
+
+  <div id="superdoc-toolbar"></div>
+  <div id="superdoc-editor-wrap">
+    <div id="superdoc-editor"></div>
   </div>
 
-  {% if onlyoffice.running %}
-    <div id="editorHost"></div>
-    <script src="{{ onlyoffice_api_js }}"></script>
-    <script>
-      const cfg = {{ editor_config | tojson }};
-      if (typeof DocsAPI === "undefined") {
-        document.getElementById("editorHost").innerHTML =
-          '<div style="padding:32px;color:#0f172a;">Could not load ONLYOFFICE DocsAPI script from {{ onlyoffice_api_js }}. Check Docker container status.</div>';
-      } else {
-        new DocsAPI.DocEditor("editorHost", cfg);
-      }
-    </script>
-  {% else %}
-    <div class="offline">
-      <h2 style="margin-top:0;color:#fef3c7;">ONLYOFFICE Docs is not running</h2>
-      <p>{{ onlyoffice.message }}</p>
-      <p><strong>How to start on Windows:</strong></p>
-      <ol>
-        <li>Open Docker Desktop and wait until it says Running.</li>
-        <li>In PowerShell inside the project folder, run: <code>docker compose up -d</code></li>
-        <li>Refresh this page once <code>http://127.0.0.1:8082/healthcheck</code> returns <code>true</code>.</li>
-      </ol>
-      <p>All other studio features (Docs Manager, uploads, tag checks, <code>docxtpl</code> generation, legacy Engine 1, email &amp; portal) continue working normally.</p>
-    </div>
-  {% endif %}
+  <div id="toast" hidden></div>
 
+  <script src="{{ url_for('static', filename='vendor/superdoc/superdoc.min.js') }}"></script>
   <script>
-    document.getElementById("btnExportPdf")?.addEventListener("click", async () => {
-      const btn = document.getElementById("btnExportPdf");
-      btn.disabled = true;
-      btn.textContent = "Converting...";
-      try {
-        const res = await fetch("/api/docs/{{ doc.id }}/export-pdf", { method: "POST" });
-        if (!res.ok) {
-          const j = await res.json().catch(() => ({}));
-          alert(j.error || "PDF export failed.");
-          return;
-        }
-        const blob = await res.blob();
-        const a = document.createElement("a");
-        a.href = URL.createObjectURL(blob);
-        a.download = "{{ doc.title }}.pdf";
-        a.click();
-      } finally {
-        btn.disabled = false;
-        btn.textContent = "Export PDF";
+    (() => {
+      const DOC_ID = {{ doc.id | tojson }};
+      const DOC_FILENAME = {{ doc.filename | tojson }};
+      const DOC_URL = `/api/docs/${encodeURIComponent(DOC_ID)}/download?inline=1&t=${Date.now()}`;
+      const USER_NAME = {{ user_name | tojson }};
+      const USER_EMAIL = {{ user_email | tojson }};
+
+      const statusEl = document.getElementById("saveStatus");
+      const verBadge = document.getElementById("verBadge");
+      const saveBtn = document.getElementById("btnSaveDoc");
+      const toastEl = document.getElementById("toast");
+
+      function showToast(msg) {
+        toastEl.textContent = msg;
+        toastEl.hidden = false;
+        clearTimeout(toastEl._t);
+        toastEl._t = setTimeout(() => { toastEl.hidden = true; }, 3500);
       }
-    });
+
+      const SuperDocCtor = (window.SuperDoc && window.SuperDoc.SuperDoc) || window.SuperDoc;
+      if (typeof SuperDocCtor !== "function") {
+        statusEl.textContent = "Failed to load SuperDoc library.";
+        showToast("SuperDoc bundle did not initialize cleanly.");
+        return;
+      }
+
+      const superdoc = new SuperDocCtor({
+        selector: "#superdoc-editor",
+        toolbar: "#superdoc-toolbar",
+        document: DOC_URL,
+        documentMode: "editing",
+        role: "editor",
+        user: { name: USER_NAME, email: USER_EMAIL },
+        onReady: () => {
+          statusEl.textContent = "Ready — native .docx loaded";
+        },
+        onEditorUpdate: () => {
+          statusEl.textContent = "Unsaved edits";
+        },
+      });
+
+      window.__superdoc = superdoc;
+
+      async function saveCurrentDoc() {
+        saveBtn.disabled = true;
+        const origText = saveBtn.textContent;
+        saveBtn.textContent = "Saving...";
+        statusEl.textContent = "Exporting .docx...";
+        try {
+          const blob = await superdoc.export({
+            exportType: ["docx"],
+            triggerDownload: false,
+          });
+          if (!blob || !(blob instanceof Blob)) {
+            throw new Error("SuperDoc did not return a valid .docx Blob.");
+          }
+          const fd = new FormData();
+          fd.append("file", blob, DOC_FILENAME || "document.docx");
+          fd.append("note", "Saved from SuperDoc in-app editor");
+
+          const res = await fetch(`/api/docs/${encodeURIComponent(DOC_ID)}/save`, {
+            method: "POST",
+            body: fd,
+          });
+          const data = await res.json();
+          if (!res.ok) throw new Error(data.error || "Save failed");
+
+          const newVer = data.doc.current_version;
+          verBadge.textContent = `v${newVer}`;
+          statusEl.textContent = `Saved v${newVer}`;
+          showToast(`Saved version v${newVer}`);
+        } catch (err) {
+          statusEl.textContent = "Save error";
+          showToast(err.message || "Could not save document");
+        } finally {
+          saveBtn.disabled = false;
+          saveBtn.textContent = origText;
+        }
+      }
+
+      saveBtn.addEventListener("click", saveCurrentDoc);
+      document.addEventListener("keydown", (e) => {
+        if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") {
+          e.preventDefault();
+          saveCurrentDoc();
+        }
+      });
+    })();
   </script>
 </body>
 </html>
