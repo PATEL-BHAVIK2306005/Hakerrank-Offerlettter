@@ -3635,12 +3635,68 @@ def _ensure_sb_newsletter_bucket() -> bool:
         return False
 
 
+BUILTIN_OFFER_TEMPLATES_SEED = [
+    {
+        "slug": "offer-letter-default",
+        "name": "Offer Letter (Default)",
+        "scope": "offer",
+        "category": "offer",
+        "subject": "Offer Letter - {{company_name}} {{department}}",
+        "body": "\n".join([
+            "Dear {{greeting_name}},",
+            "",
+            "Congratulations! We are pleased to share your official Offer Letter for the {{role_title}} position with {{company_name}} ({{department}}).",
+            "",
+            "Please find your official offer letter attached to this email as a PDF document.",
+            "",
+            "If you have any questions, feel free to reply directly to this email.",
+            "",
+            "Best regards,",
+            "{{hr_name}}",
+            "{{hr_title}}",
+            "{{company_name}}",
+        ]),
+        "cc": "",
+        "cc_campus_crew": False,
+        "builtin": True,
+    },
+    {
+        "slug": "completion-letter-sanskruti-hari",
+        "name": "Completion Letter (Sanskruti & Hari Sir)",
+        "scope": "offer",
+        "category": "completion",
+        "subject": "Completion Letter - {{company_name}} {{department}} Program",
+        "body": "\n".join([
+            "Dear {{greeting_name}},",
+            "",
+            "Congratulations on successfully completing your six-month term as a {{role_title}} in the {{company_name}} {{department}} Program!",
+            "",
+            "Thank you for your dedication, leadership, and meaningful contributions toward driving student engagement, promoting technical initiatives, and growing the developer community at {{institution}}.",
+            "",
+            "Please find your official Program Completion Letter attached to this email as a PDF document.",
+            "",
+            "We wish you continued success in all your future endeavors!",
+            "",
+            "Warm regards,",
+        ]),
+        "cc": "",
+        "cc_campus_crew": False,
+        "builtin": True,
+    },
+]
+
+
 @app.route("/api/email-templates", methods=["GET", "POST"])
 def api_email_templates():
     ctx = _current_user_ctx()
     if request.method == "GET":
         scope = (request.args.get("scope") or "").strip().lower()
-        return jsonify({"templates": list_email_templates(scope=scope)})
+        rows = list_email_templates(scope=scope)
+        if scope in ("", "offer"):
+            seen_slugs = {str(r.get("slug") or "") for r in rows}
+            merged = [dict(t) for t in BUILTIN_OFFER_TEMPLATES_SEED if t["slug"] not in seen_slugs] + rows
+            return jsonify({"templates": merged})
+        return jsonify({"templates": rows})
 
     data = request.get_json(silent=True) or {}
     name = re.sub(r"\s+", " ", (data.get("name") or "")).strip()
