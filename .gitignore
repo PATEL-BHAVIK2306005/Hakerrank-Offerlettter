@@ -17,3 +17,7 @@ venv/
 .vscode/
 .DS_Store
 Thumbs.db
+
+# ONLYOFFICE native docs & local DB backups
+backups/
+data/docs/

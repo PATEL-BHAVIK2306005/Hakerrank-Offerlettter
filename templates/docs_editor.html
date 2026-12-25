@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>{{ doc.title }} — ONLYOFFICE DOCX Editor</title>
+  <style>
+    html, body { margin: 0; padding: 0; height: 100%; overflow: hidden; font-family: "Segoe UI", system-ui, sans-serif; background: #04120b; color: #f1f5f9; }
+    .bar { height: 46px; display: flex; align-items: center; justify-content: space-between; padding: 0 14px; background: #06180f; border-bottom: 1px solid rgba(34,197,94,0.28); gap: 10px; }
+    .btn { cursor: pointer; border-radius: 7px; border: 1px solid rgba(34,197,94,0.3); background: #0f291c; color: #f1f5f9; padding: 5px 11px; font-size: 12.5px; font-weight: 600; text-decoration: none; }
+    .btn:hover { border-color: #00ea64; }
+    .btn-primary { background: #00ea64; color: #052212; border-color: #00ea64; }
+    #editorHost { width: 100%; height: calc(100vh - 46px); background: #e2e8f0; }
+    .offline { padding: 40px 24px; max-width: 680px; margin: 60px auto; background: #091d13; border: 1px solid rgba(245,158,11,0.45); border-radius: 14px; color: #fde68a; line-height: 1.6; }
+  </style>
+</head>
+<body>
+  <div class="bar">
+    <div style="display:flex;align-items:center;gap:10px;min-width:0;">
+      <a href="/docs" class="btn">← Docs</a>
+      <strong style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">{{ doc.title }}</strong>
+      <span style="font-size:11.5px;color:#86efac;">v{{ doc.current_version }}</span>
+      <span style="font-size:11px;color:#94a3b8;font-family:monospace;">key: {{ doc.doc_key }}</span>
+    </div>
+    <div style="display:flex;gap:6px;">
+      <a class="btn" href="/api/docs/{{ doc.id }}/download">Download .docx</a>
+      <button type="button" class="btn btn-primary" id="btnExportPdf">Export PDF</button>
+    </div>
+  </div>
+
+  {% if onlyoffice.running %}
+    <div id="editorHost"></div>
+    <script src="{{ onlyoffice_api_js }}"></script>
+    <script>
+      const cfg = {{ editor_config | tojson }};
+      if (typeof DocsAPI === "undefined") {
+        document.getElementById("editorHost").innerHTML =
+          '<div style="padding:32px;color:#0f172a;">Could not load ONLYOFFICE DocsAPI script from {{ onlyoffice_api_js }}. Check Docker container status.</div>';
+      } else {
+        new DocsAPI.DocEditor("editorHost", cfg);
+      }
+    </script>
+  {% else %}
+    <div class="offline">
+      <h2 style="margin-top:0;color:#fef3c7;">ONLYOFFICE Docs is not running</h2>
+      <p>{{ onlyoffice.message }}</p>
+      <p><strong>How to start on Windows:</strong></p>
+      <ol>
+        <li>Open Docker Desktop and wait until it says Running.</li>
+        <li>In PowerShell inside the project folder, run: <code>docker compose up -d</code></li>
+        <li>Refresh this page once <code>http://127.0.0.1:8082/healthcheck</code> returns <code>true</code>.</li>
+      </ol>
+      <p>All other studio features (Docs Manager, uploads, tag checks, <code>docxtpl</code> generation, legacy Engine 1, email &amp; portal) continue working normally.</p>
+    </div>
+  {% endif %}
+
+  <script>
+    document.getElementById("btnExportPdf")?.addEventListener("click", async () => {
+      const btn = document.getElementById("btnExportPdf");
+      btn.disabled = true;
+      btn.textContent = "Converting...";
+      try {
+        const res = await fetch("/api/docs/{{ doc.id }}/export-pdf", { method: "POST" });
+        if (!res.ok) {
+          const j = await res.json().catch(() => ({}));
+          alert(j.error || "PDF export failed.");
+          return;
+        }
+        const blob = await res.blob();
+        const a = document.createElement("a");
+        a.href = URL.createObjectURL(blob);
+        a.download = "{{ doc.title }}.pdf";
+        a.click();
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "Export PDF";
+      }
+    });
+  </script>
+</body>
+</html>

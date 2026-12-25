@@ -212,6 +212,11 @@ app.config["MAX_CONTENT_LENGTH"] = 60 * 1024 * 1024  # 60 MB upload limit
 app.secret_key = _resolve_flask_secret_key()
 init_db()
 
+from docs_routes import convert_docx_to_pdf_via_onlyoffice as _oo_convert_pdf, docs_bp
+from docs_store import get_doc_bytes as _docs_get_bytes
+
+app.register_blueprint(docs_bp)
+
 _DEFAULT_ADMIN_USER = "admin"
 
 
@@ -562,7 +567,16 @@ def _build_offer_email(
 
     safe_name = re.sub(r"[^a-zA-Z0-9_-]+", "_", candidate_name or "Candidate").strip("_") or "Candidate"
     pdf_filename = f"Offer_Letter_{safe_name}.pdf"
-    pdf_bytes = html_to_pdf_bytes(rendered_html, title=f"Offer Letter - {candidate_name or 'Candidate'}")
+    pdf_bytes = b""
+    gen_doc_id = str((merge_data or {}).get("__generated_doc_id") or "").strip()
+    if gen_doc_id:
+        try:
+            _, gen_rec, gen_ver = _docs_get_bytes(gen_doc_id)
+            pdf_bytes = _oo_convert_pdf(gen_doc_id, gen_ver, gen_rec["filename"], gen_rec["title"])
+        except Exception:
+            pdf_bytes = b""
+    if not pdf_bytes:
+        pdf_bytes = html_to_pdf_bytes(rendered_html, title=f"Offer Letter - {candidate_name or 'Candidate'}")
     pdf_part = MIMEApplication(pdf_bytes, _subtype="pdf")
     pdf_part.add_header("Content-Disposition", "attachment", filename=pdf_filename)
     msg.attach(pdf_part)
@@ -1197,10 +1211,18 @@ def download_offer_docx(token: str):
         log_candidate_event(offer_id=offer.get("id"), offer_token=token, event_type="downloaded_docx", actor_name=offer.get("candidate_name", ""))
     except Exception:
         pass
-    docx_bytes = html_to_docx_bytes(
-        offer["rendered_html"],
-        title=f"Offer Letter - {offer['candidate_name']}",
-    )
+    gen_doc_id = str((offer.get("merge_data") or {}).get("__generated_doc_id") or "").strip()
+    docx_bytes = b""
+    if gen_doc_id:
+        try:
+            docx_bytes, _, _ = _docs_get_bytes(gen_doc_id)
+        except FileNotFoundError:
+            docx_bytes = b""
+    if not docx_bytes:
+        docx_bytes = html_to_docx_bytes(
+            offer["rendered_html"],
+            title=f"Offer Letter - {offer['candidate_name']}",
+        )
     safe_name = re.sub(r"[^a-zA-Z0-9_-]+", "_", offer["candidate_name"]).strip("_") or "Candidate"
     return send_file(
         io.BytesIO(docx_bytes),
@@ -1223,11 +1245,20 @@ def download_offer_pdf(token: str):
     except Exception:
         pass
     watermark = "" if offer.get("status") in ("Approved", "Sent", "Accepted") else "DRAFT - NOT APPROVED"
-    pdf_bytes = html_to_pdf_bytes(
-        offer["rendered_html"],
-        title=f"Offer Letter - {offer['candidate_name']}",
-        watermark=watermark,
-    )
+    gen_doc_id = str((offer.get("merge_data") or {}).get("__generated_doc_id") or "").strip()
+    pdf_bytes = b""
+    if gen_doc_id:
+        try:
+            _, gen_rec, gen_ver = _docs_get_bytes(gen_doc_id)
+            pdf_bytes = _oo_convert_pdf(gen_doc_id, gen_ver, gen_rec["filename"], gen_rec["title"])
+        except Exception:
+            pdf_bytes = b""
+    if not pdf_bytes:
+        pdf_bytes = html_to_pdf_bytes(
+            offer["rendered_html"],
+            title=f"Offer Letter - {offer['candidate_name']}",
+            watermark=watermark,
+        )
     safe_name = re.sub(r"[^a-zA-Z0-9_-]+", "_", offer["candidate_name"]).strip("_") or "Candidate"
     return send_file(
         io.BytesIO(pdf_bytes),
