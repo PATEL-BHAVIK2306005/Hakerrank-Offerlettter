@@ -894,8 +894,9 @@
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       const safeName = (mergeData.candidate_name || "Offer_Letter").replace(/[^a-z0-9_-]+/gi, "_");
+      const prefix = document.querySelector(".tpl-btn.active")?.dataset.template === "completion" ? "Completion_Letter" : "Offer_Letter";
       a.href = url;
-      a.download = `Offer_Letter_${safeName}.pdf`;
+      a.download = `${prefix}_${safeName}.pdf`;
       document.body.appendChild(a);
       a.click();
       a.remove();
@@ -1179,8 +1180,9 @@
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       const safeName = (mergeData.candidate_name || "Offer_Letter").replace(/[^a-z0-9_-]+/gi, "_");
+      const prefix = document.querySelector(".tpl-btn.active")?.dataset.template === "completion" ? "Completion_Letter" : "Offer_Letter";
       a.href = url;
-      a.download = `Offer_Letter_${safeName}.docx`;
+      a.download = `${prefix}_${safeName}.docx`;
       document.body.appendChild(a);
       a.click();
       a.remove();
@@ -1669,6 +1671,14 @@
     } catch (_) {}
   }
 
+  function syncSendPdfFilename() {
+    const subj = (document.getElementById("send_subject")?.value || "").toLowerCase();
+    const isComp = subj.includes("completion letter") || document.querySelector(".tpl-btn.active")?.dataset.template === "completion";
+    const safeName = (getMergeData().candidate_name || "Candidate").replace(/[^a-z0-9_-]+/gi, "_");
+    const el = document.getElementById("sendPdfFilename");
+    if (el) el.textContent = `${isComp ? "Completion_Letter" : "Offer_Letter"}_${safeName}.pdf`;
+  }
+
   function applySavedOfferEmailTemplate(slug, targetMode) {
     const tpl = cachedOfferEmailTemplates.find((t) => t.slug === slug);
     if (!tpl) return;
@@ -1678,6 +1688,7 @@
       document.getElementById("send_cc_email").value = tpl.cc || "";
       const crewChk = document.getElementById("send_cc_campus_crew");
       if (crewChk) crewChk.checked = Boolean(tpl.cc_campus_crew);
+      syncSendPdfFilename();
       if (isEmailTextPreview) setEmailPreviewMode(true);
     } else {
       bulkSubjectInput.value = tpl.subject || "";
@@ -1741,6 +1752,7 @@
     }
   }
 
+  document.getElementById("send_subject")?.addEventListener("input", syncSendPdfFilename);
   document.getElementById("sendSavedEmailSelect")?.addEventListener("change", (e) => {
     if (e.target.value) applySavedOfferEmailTemplate(e.target.value, "send");
   });
@@ -1782,7 +1794,7 @@
       .trim()
       .replace(/[^a-zA-Z0-9_-]+/g, "_")
       .replace(/^_+|_+$/g, "") || "Candidate";
-    document.getElementById("sendPdfFilename").textContent = `Offer_Letter_${safeName}.pdf`;
+    syncSendPdfFilename();
     document.getElementById("sendFeedback").hidden = true;
     updateActiveSmtpBadges();
     setEmailPreviewMode(false);
@@ -3039,7 +3051,7 @@
     bulkPreviewEmailMeta.innerHTML =
       `<div><strong>To:</strong> ${escapeHtml(mergeData.candidate_email || "(missing)")}${ccDisplay ? ` &nbsp;|&nbsp; <strong>CC:</strong> ${escapeHtml(ccDisplay)}` : ""}</div>` +
       `<div><strong>Subject:</strong> ${escapeHtml(subjectText)}</div>` +
-      `<div><strong>Attachment:</strong> <code>Offer_Letter_${escapeHtml(safeName)}.pdf</code> · ${linkBadge}</div>`;
+      `<div><strong>Attachment:</strong> <code>${(bulkSubjectInput.value || "").toLowerCase().includes("completion letter") ? "Completion_Letter" : "Offer_Letter"}_${escapeHtml(safeName)}.pdf</code> · ${linkBadge}</div>`;
     bulkPreviewEmailText.textContent = emailBodyText;
     bulkPreviewLetterHtml.innerHTML = renderedLetter;
   }

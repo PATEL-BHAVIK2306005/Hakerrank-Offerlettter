@@ -598,8 +598,10 @@ def _build_offer_email(
         msg.attach(MIMEText(plain_text, "plain", "utf-8"))
 
     safe_name = re.sub(r"[^a-zA-Z0-9_-]+", "_", candidate_name or "Candidate").strip("_") or "Candidate"
-    pdf_filename = f"Offer_Letter_{safe_name}.pdf"
-    pdf_bytes = html_to_pdf_bytes(rendered_html, title=f"Offer Letter - {candidate_name or 'Candidate'}")
+    is_completion_mail = "completion letter" in (subject or "").lower()
+    file_prefix = "Completion_Letter" if is_completion_mail else "Offer_Letter"
+    pdf_filename = f"{file_prefix}_{safe_name}.pdf"
+    pdf_bytes = html_to_pdf_bytes(rendered_html, title=f"{file_prefix.replace('_', ' ')} - {candidate_name or 'Candidate'}")
     pdf_part = MIMEApplication(pdf_bytes, _subtype="pdf")
     pdf_part.add_header("Content-Disposition", "attachment", filename=pdf_filename)
     msg.attach(pdf_part)
