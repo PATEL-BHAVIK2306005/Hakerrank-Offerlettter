@@ -162,29 +162,43 @@
         saveBtn.textContent = "Saving...";
         statusEl.textContent = "Exporting .docx...";
         try {
-          const blob = await superdoc.export({
+          const exported = await superdoc.export({
             exportType: ["docx"],
             triggerDownload: false,
           });
-          if (!blob || !(blob instanceof Blob)) {
-            throw new Error("SuperDoc did not return a valid .docx Blob.");
+          let blob = null;
+          if (exported instanceof Blob) {
+            blob = exported;
+          } else if (Array.isArray(exported) && exported[0]) {
+            blob = exported[0] instanceof Blob
+              ? exported[0]
+              : new Blob([exported[0]], { type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document" });
+          } else if (exported instanceof ArrayBuffer || ArrayBuffer.isView(exported)) {
+            blob = new Blob([exported], { type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document" });
+          } else if (exported && exported.blob instanceof Blob) {
+            blob = exported.blob;
+          }
+          if (!blob || blob.size === 0) {
+            throw new Error("SuperDoc did not return a valid .docx file. Wait until the document finishes loading and try again.");
           }
           const fd = new FormData();
           fd.append("file", blob, DOC_FILENAME || "document.docx");
+          fd.append("title", {{ doc.title | tojson }});
           fd.append("note", "Saved from SuperDoc in-app editor");
 
           const res = await fetch(`/api/docs/${encodeURIComponent(DOC_ID)}/save`, {
             method: "POST",
             body: fd,
           });
-          const data = await res.json();
-          if (!res.ok) throw new Error(data.error || "Save failed");
+          const data = await res.json().catch(() => ({}));
+          if (!res.ok) throw new Error(data.error || `Save failed (HTTP ${res.status})`);
 
           const newVer = data.doc.current_version;
           verBadge.textContent = `v${newVer}`;
           statusEl.textContent = `Saved v${newVer}`;
           showToast(`Saved version v${newVer}`);
         } catch (err) {
+          console.error("SuperDoc save error:", err);
           statusEl.textContent = "Save error";
           showToast(err.message || "Could not save document");
         } finally {

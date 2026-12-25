@@ -169,9 +169,14 @@ def api_docs_upload():
 def api_docs_save(doc_id: str):
     """Save an edited .docx Blob exported by SuperDoc in the browser as a new version."""
     note = "Saved from SuperDoc editor"
+    fallback_title = ""
+    fallback_filename = "document.docx"
     raw = b""
     if "file" in request.files:
-        raw = request.files["file"].read()
+        f = request.files["file"]
+        raw = f.read()
+        fallback_filename = (f.filename or "document.docx").strip()
+        fallback_title = (request.form.get("title") or "").strip()
         note = (request.form.get("note") or note).strip()[:120]
     else:
         raw = request.get_data(cache=False, as_text=False) or b""
@@ -180,7 +185,18 @@ def api_docs_save(doc_id: str):
     try:
         rec = save_new_version(doc_id, raw, note=note, saved_by=_current_username())
     except FileNotFoundError:
-        return jsonify({"error": "Document not found."}), 404
+        # Handle ephemeral serverless /tmp instances gracefully by recreating the record under the same title
+        try:
+            rec = create_doc(
+                title=fallback_title or os.path.splitext(os.path.basename(fallback_filename))[0] or "Saved Document",
+                raw_bytes=raw,
+                filename=fallback_filename,
+                kind="document",
+                created_by=_current_username(),
+                note=note,
+            )
+        except ValueError as exc:
+            return jsonify({"error": str(exc)}), 400
     except ValueError as exc:
         return jsonify({"error": str(exc)}), 400
     return jsonify({"ok": True, "doc": rec})
