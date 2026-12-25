@@ -1002,8 +1002,9 @@
           <strong style="font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(d.title)}</strong>
           <span style="font-size:10px;color:#86efac;flex-shrink:0;">v${d.current_version}</span>
         </div>
-        <div style="display:flex;gap:5px;align-items:center;">
+        <div style="display:flex;gap:4px;align-items:center;flex-wrap:wrap;">
           <button type="button" class="btn btn-primary btn-sm js-sb-load-doc" style="padding:2px 7px;font-size:11px;">Load</button>
+          <button type="button" class="btn btn-secondary btn-sm js-sb-merge-doc" style="padding:2px 7px;font-size:11px;" title="Merge Candidate Data tags ({{candidate_name}}, etc.) into this .docx via docxtpl">Merge</button>
           <a href="/docs/${encodeURIComponent(d.id)}/edit" class="btn btn-secondary btn-sm" style="padding:2px 7px;font-size:11px;text-decoration:none;">Edit</a>
           <a href="/api/docs/${encodeURIComponent(d.id)}/download" class="btn btn-ghost btn-sm" style="padding:2px 6px;font-size:11px;text-decoration:none;">.docx</a>
         </div>
@@ -1026,9 +1027,53 @@
           showToast(err.message);
         }
       });
+      card.querySelector(".js-sb-merge-doc").addEventListener("click", async () => {
+        try {
+          const mergeData = getMergeData();
+          const res = await fetch(`/api/docs/${encodeURIComponent(d.id)}/generate`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              merge_data: mergeData,
+              offer_id: activeOfferId || null,
+            }),
+          });
+          const data = await res.json();
+          if (!res.ok) throw new Error(data.error || "Merge failed");
+          const genDoc = data.doc;
+          activeLinkedDocId = genDoc.id;
+          const prevRes = await fetch(`/api/docs/${encodeURIComponent(genDoc.id)}/preview-html`);
+          if (prevRes.ok) {
+            const prevData = await prevRes.json();
+            setMode(false);
+            editor.innerHTML = prevData.html || editor.innerHTML;
+          }
+          await loadSidebarDocs();
+          markUnsaved();
+          updateStats();
+          syncPreviewIfActive();
+          showToast(`Merged "${d.title}" for ${mergeData.candidate_name || "Candidate"} — ready to Send`);
+        } catch (err) {
+          showToast(err.message);
+        }
+      });
       sidebarDocsList.appendChild(card);
     });
   }
+
+  const btnExpandDocsSection = document.getElementById("btnExpandDocsSection");
+  let docsExpanded = localStorage.getItem("offer_studio_docs_expanded") === "1";
+  function syncDocsExpanded() {
+    if (!sidebarDocsList || !btnExpandDocsSection) return;
+    sidebarDocsList.style.maxHeight = docsExpanded ? "480px" : "185px";
+    btnExpandDocsSection.textContent = docsExpanded ? "Compact" : "Expand";
+  }
+  btnExpandDocsSection?.addEventListener("click", () => {
+    docsExpanded = !docsExpanded;
+    localStorage.setItem("offer_studio_docs_expanded", docsExpanded ? "1" : "0");
+    syncDocsExpanded();
+  });
+  syncDocsExpanded();
 
   async function loadSidebarDocs() {
     if (!sidebarDocsList) return;

@@ -312,26 +312,6 @@
           </div>
         </div>
 
-        <!-- Section 2: Saved SuperDoc Word Files (Add, Load & Send with 8K PDF) -->
-        <div class="panel-section" id="docsWordFilesSection">
-          <div class="panel-header" style="align-items:center;gap:6px;">
-            <h3>Docs Word Files</h3>
-            <div style="display:flex;align-items:center;gap:5px;">
-              <label class="btn btn-primary btn-sm file-upload-btn" title="Add / Upload .docx file (max 20 MB)" style="padding:2px 8px;font-size:14px;line-height:1.1;cursor:pointer;">
-                +
-                <input id="sidebarQuickDocxInput" type="file" accept=".docx,.doc" hidden />
-              </label>
-              <a href="/docs" class="btn btn-secondary btn-sm" title="Open Saved Docs (SuperDoc Studio)" style="padding:3px 8px;font-size:11px;text-decoration:none;">Open Saved Docs</a>
-            </div>
-          </div>
-          <div id="sidebarActiveDocBadge" hidden style="font-size:11px;padding:5px 8px;border-radius:7px;background:rgba(0,234,100,0.12);border:1px solid rgba(0,234,100,0.32);color:#86efac;margin-bottom:6px;display:flex;align-items:center;justify-content:space-between;gap:6px;">
-            <span id="sidebarActiveDocLabel" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;"></span>
-            <button type="button" id="btnClearActiveDoc" title="Detach linked Docx" style="background:none;border:none;color:#86efac;cursor:pointer;font-size:12px;padding:0;">✕</button>
-          </div>
-          <div id="sidebarDocsList" style="display:flex;flex-direction:column;gap:6px;max-height:170px;overflow-y:auto;"></div>
-          <div style="font-size:10.5px;color:var(--text-muted);margin-top:6px;">8K Ultra-HD PDF enabled for email attachments.</div>
-        </div>
-
         <div class="panel-section">
           <div class="panel-header">
             <h3>End-User (Candidate) Data</h3>
@@ -438,6 +418,29 @@
             <button type="button" class="chip" data-tag="{{offer_date}}">offer_date</button>
           </div>
           {% endraw %}
+        </div>
+
+        <!-- Last Section: Saved SuperDoc Word Files (+ Add, Expand, Merge, Load & Send with 8K PDF) -->
+        <div class="panel-section" id="docsWordFilesSection">
+          <div class="panel-header" style="align-items:center;gap:6px;flex-wrap:wrap;">
+            <h3>Docs Word Files</h3>
+            <div style="display:flex;align-items:center;gap:4px;">
+              <label class="btn btn-primary btn-sm file-upload-btn" title="Add / Upload .docx file (max 20 MB)" style="padding:2px 8px;font-size:14px;line-height:1.1;cursor:pointer;">
+                +
+                <input id="sidebarQuickDocxInput" type="file" accept=".docx,.doc" hidden />
+              </label>
+              <a href="/docs" class="btn btn-secondary btn-sm" title="Open Saved Docs (SuperDoc Studio)" style="padding:3px 7px;font-size:11px;text-decoration:none;">Open Saved Docs</a>
+              <button type="button" class="btn btn-ghost btn-sm" id="btnExpandDocsSection" title="Expand / Compact list" style="padding:2px 6px;font-size:11px;">Expand</button>
+            </div>
+          </div>
+          <div id="docsSectionBody">
+            <div id="sidebarActiveDocBadge" hidden style="font-size:11px;padding:5px 8px;border-radius:7px;background:rgba(0,234,100,0.12);border:1px solid rgba(0,234,100,0.32);color:#86efac;margin-bottom:6px;display:flex;align-items:center;justify-content:space-between;gap:6px;">
+              <span id="sidebarActiveDocLabel" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;"></span>
+              <button type="button" id="btnClearActiveDoc" title="Detach linked Docx" style="background:none;border:none;color:#86efac;cursor:pointer;font-size:12px;padding:0;">✕</button>
+            </div>
+            <div id="sidebarDocsList" style="display:flex;flex-direction:column;gap:6px;max-height:185px;overflow-y:auto;"></div>
+            <div style="font-size:10.5px;color:var(--text-muted);margin-top:6px;">8K Ultra-HD PDF enabled for email attachments.</div>
+          </div>
         </div>
       </aside>
 
