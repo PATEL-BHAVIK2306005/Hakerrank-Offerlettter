@@ -467,7 +467,10 @@
       <aside class="sidebar-right">
         <div class="panel-header sticky-header">
           <h3>Shared Offers</h3>
-          <button type="button" class="btn-link" id="btnRefreshOffers">Refresh</button>
+          <div style="display:flex;align-items:center;gap:8px;">
+            <button type="button" class="btn btn-primary btn-sm" id="btnNewOfferFromLastTemplate" title="New Offer Letter reusing current/past template" style="padding:1px 8px;font-size:15px;line-height:1.2;">+</button>
+            <button type="button" class="btn-link" id="btnRefreshOffers">Refresh</button>
+          </div>
         </div>
         <div id="offersList" class="offers-list">
           <div class="empty-state">No offers saved or sent yet.</div>

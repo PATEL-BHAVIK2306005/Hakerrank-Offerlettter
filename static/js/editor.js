@@ -1912,6 +1912,27 @@
     withSuspense(offersList, () => loadOffers(), SUSPENSE_LOAD_MS);
   });
 
+  document.getElementById("btnNewOfferFromLastTemplate")?.addEventListener("click", () => {
+    // Reuse the current/past template HTML verbatim; start a fresh draft for a new candidate
+    activeOfferId = null;
+    activeOfferStatus = "Draft";
+    activeLinkedDocId = "";
+    syncActiveDocBadge();
+    ["field_candidate_name", "field_greeting_name", "field_candidate_email", "field_institution"].forEach((id) => {
+      const el = document.getElementById(id);
+      if (el) el.value = "";
+    });
+    const sendTo = document.getElementById("send_to_email");
+    if (sendTo) sendTo.value = "";
+    setOfferDateToToday();
+    setMode(false);
+    saveMergePrefs();
+    saveIndicator.textContent = "New offer draft (template kept)";
+    updateStats();
+    showToast("New Offer Letter started with your current template!");
+    document.getElementById("field_candidate_name")?.focus();
+  });
+
   // =========================================================================
   // Bulk Dispatch: Real-Time Excel Grid -> Preview All -> Bulk Plain-Text PDF Email
   // =========================================================================
