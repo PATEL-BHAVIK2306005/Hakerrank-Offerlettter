@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Docs &amp; SuperDoc Editor — HackerRank OfferLetter Studio</title>
+  <style>
+    :root { --bg: #04120b; --card: #091d13; --border: rgba(34,197,94,0.22); --green: #00ea64; --text: #f1f5f9; --muted: #94a3b8; }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: "Segoe UI", system-ui, sans-serif; background: radial-gradient(circle at top left, #0a2b1a, var(--bg) 55%); color: var(--text); min-height: 100vh; }
+    .topbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 24px; border-bottom: 1px solid var(--border); background: rgba(3, 14, 9, 0.9); position: sticky; top: 0; z-index: 20; flex-wrap: wrap; }
+    .brand { display: flex; align-items: center; gap: 10px; font-weight: 800; font-size: 17px; }
+    .hr-box { width: 10px; height: 14px; background: var(--green); border-radius: 2px; display: inline-block; }
+    .badge { font-size: 11px; font-weight: 700; padding: 3px 9px; border-radius: 999px; border: 1px solid var(--border); color: #86efac; background: rgba(0,234,100,0.12); }
+    .wrap { max-width: 1120px; margin: 0 auto; padding: 22px 20px 60px; }
+    .actions-bar { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-bottom: 18px; background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 14px; }
+    input[type="text"], select { background: #04100a; color: var(--text); border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; font-size: 13px; }
+    .btn { cursor: pointer; border-radius: 8px; border: 1px solid var(--border); background: #0f291c; color: var(--text); padding: 8px 13px; font-size: 13px; font-weight: 600; text-decoration: none; display: inline-flex; align-items: center; gap: 6px; }
+    .btn:hover { border-color: var(--green); }
+    .btn-primary { background: var(--green); color: #052212; border-color: var(--green); }
+    .btn-danger { color: #fca5a5; border-color: rgba(239,68,68,0.35); background: rgba(239,68,68,0.12); }
+    .btn-sm { padding: 5px 9px; font-size: 12px; }
+    .list { display: grid; gap: 10px; }
+    .doc-card { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 14px 16px; display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+    .doc-title { font-weight: 700; font-size: 15px; }
+    .doc-meta { font-size: 12px; color: var(--muted); margin-top: 3px; }
+    .doc-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+    #toast { position: fixed; right: 20px; bottom: 20px; background: #062816; border: 1px solid var(--green); color: #ecfdf5; padding: 10px 16px; border-radius: 10px; font-size: 13px; z-index: 100; }
+    #toast[hidden] { display: none; }
+    .note { font-size: 12.5px; color: var(--muted); margin-bottom: 14px; }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span>HackerRank</span><span class="hr-box"></span><span>In-App DOCX Studio</span>
+      <span class="badge">SuperDoc v{{ superdoc_version }} · Local Static</span>
+      <span class="badge">Max {{ max_upload_mb }} MB · .docx only</span>
+    </div>
+    <div style="display:flex;gap:8px;align-items:center;">
+      <a href="/" class="btn btn-sm">← Back to Offer Studio</a>
+      <a href="/logout" class="btn btn-sm">Logout</a>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <div class="note">Upload your real <code>.docx</code> offer letter below and click <strong>Edit</strong> to open it directly inside the app with SuperDoc (no Docker, no external app). Edit, click <strong>Save</strong>, and reopen to verify!</div>
+
+    <section class="actions-bar">
+      <input type="text" id="newDocTitle" placeholder="New document title..." style="min-width:210px;" />
+      <button type="button" class="btn btn-primary" id="btnCreateDoc">+ Blank Document</button>
+      <button type="button" class="btn" id="btnCreateStarter">+ HackerRank Starter</button>
+      <label class="btn" style="margin-left:auto;">
+        ↑ Upload .docx ({{ max_upload_mb }} MB)
+        <input type="file" id="uploadDocxInput" accept=".docx,.doc" hidden />
+      </label>
+    </section>
+
+    <div id="docsList" class="list"></div>
+  </main>
+
+  <div id="toast" hidden></div>
+
+  <script>
+    (() => {
+      const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#39;"}[c]));
+      function toast(msg) {
+        const el = document.getElementById("toast");
+        el.textContent = msg;
+        el.hidden = false;
+        clearTimeout(toast._t);
+        toast._t = setTimeout(() => { el.hidden = true; }, 3500);
+      }
+      function formatSize(bytes) {
+        const b = Number(bytes || 0);
+        return b < 1024 * 1024 ? `${(b / 1024).toFixed(1)} KB` : `${(b / (1024 * 1024)).toFixed(2)} MB`;
+      }
+
+      async function loadDocs() {
+        const res = await fetch("/api/docs");
+        const data = await res.json();
+        const rows = data.docs || [];
+        const listEl = document.getElementById("docsList");
+        if (!rows.length) {
+          listEl.innerHTML = '<div class="doc-card"><span style="color:var(--muted);">No documents yet. Upload your real .docx offer letter or create a starter document above.</span></div>';
+          return;
+        }
+        listEl.innerHTML = "";
+        rows.forEach((d) => {
+          const card = document.createElement("div");
+          card.className = "doc-card";
+          card.innerHTML = `
+            <div>
+              <div class="doc-title">${esc(d.title)} <span class="badge">v${d.current_version}</span></div>
+              <div class="doc-meta">${esc(d.filename)} · ${formatSize(d.size_bytes)} · ID: ${esc(d.id)} · Updated ${esc(d.updated_at)}</div>
+            </div>
+            <div class="doc-actions">
+              <a class="btn btn-primary btn-sm" href="/docs/${encodeURIComponent(d.id)}/edit">Edit in App</a>
+              <a class="btn btn-sm" href="/api/docs/${encodeURIComponent(d.id)}/download">Download .docx</a>
+              <button class="btn btn-sm js-rename">Rename</button>
+              <button class="btn btn-danger btn-sm js-del">Delete</button>
+            </div>
+          `;
+          card.querySelector(".js-rename").addEventListener("click", async () => {
+            const title = window.prompt("New title:", d.title);
+            if (!title) return;
+            const r = await fetch(`/api/docs/${encodeURIComponent(d.id)}/rename`, {
+              method: "POST", headers: {"Content-Type":"application/json"}, body: JSON.stringify({ title })
+            });
+            const j = await r.json();
+            if (!r.ok) return toast(j.error || "Rename failed");
+            toast("Renamed");
+            loadDocs();
+          });
+          card.querySelector(".js-del").addEventListener("click", async () => {
+            if (!window.confirm(`Delete "${d.title}"?`)) return;
+            const r = await fetch(`/api/docs/${encodeURIComponent(d.id)}`, { method: "DELETE" });
+            if (!r.ok) return toast("Delete failed");
+            toast("Deleted");
+            loadDocs();
+          });
+          listEl.appendChild(card);
+        });
+      }
+
+      document.getElementById("btnCreateDoc").addEventListener("click", async () => {
+        const title = document.getElementById("newDocTitle").value.trim() || "Untitled Offer Letter";
+        const r = await fetch("/api/docs/create", { method: "POST", headers: {"Content-Type":"application/json"}, body: JSON.stringify({ title }) });
+        const j = await r.json();
+        if (!r.ok) return toast(j.error || "Create failed");
+        document.getElementById("newDocTitle").value = "";
+        window.location.href = `/docs/${encodeURIComponent(j.doc.id)}/edit`;
+      });
+
+      document.getElementById("btnCreateStarter").addEventListener("click", async () => {
+        const title = document.getElementById("newDocTitle").value.trim() || "HackerRank Starter Offer";
+        const r = await fetch("/api/docs/create", { method: "POST", headers: {"Content-Type":"application/json"}, body: JSON.stringify({ title, use_starter: true }) });
+        const j = await r.json();
+        if (!r.ok) return toast(j.error || "Create failed");
+        window.location.href = `/docs/${encodeURIComponent(j.doc.id)}/edit`;
+      });
+
+      document.getElementById("uploadDocxInput").addEventListener("change", async (e) => {
+        const file = e.target.files[0];
+        e.target.value = "";
+        if (!file) return;
+        const fd = new FormData();
+        fd.append("file", file);
+        const r = await fetch("/api/docs/upload", { method: "POST", body: fd });
+        const j = await r.json();
+        if (!r.ok) return toast(j.error || "Upload rejected");
+        toast(`Uploaded ${j.doc.title}`);
+        loadDocs();
+      });
+
+      loadDocs();
+    })();
+  </script>
+</body>
+</html>

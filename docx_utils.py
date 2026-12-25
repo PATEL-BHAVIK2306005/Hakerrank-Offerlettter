@@ -889,3 +889,130 @@ def generate_dual_word_docx(
             raise ValueError("No Word (.docx) template selected for docxtpl engine.")
         return render_docxtpl_bytes(template_bytes, merge_data), "docxtpl"
     return html_to_docx_bytes(html_content, title=title, page_margin=page_margin), "openxml"
+
+
+# ---------------------------------------------------------------------------
+# Phase 2 helpers: Native DOCX tag scanner (body/tables/headers/footers),
+# blank document creator, and reusable Letterhead extractor.
+# ---------------------------------------------------------------------------
+
+SAMPLE_WORD_MERGE_DATA: Dict[str, str] = {
+    "offer_date": "25th December, 2026",
+    "candidate_name": "Aarav Sharma",
+    "greeting_name": "Aarav",
+    "candidate_email": "aarav.sharma@example.edu",
+    "role_title": "Campus Ambassador",
+    "department": "Campus Crew",
+    "institution": "ITM SLS Baroda University",
+    "company_name": "HackerRank",
+    "salary": "INR 25,000 / month",
+    "start_date": "1st February, 2027",
+    "location": "Bengaluru / Remote",
+    "expiry_date": "5th January, 2027",
+    "hr_name": "Sanskruti Joshi",
+    "hr_title": "Marketing Specialist",
+    "hr_email": "campuscrew@hackerrank.com",
+}
+
+
+def _extract_tags_from_xml_bytes(xml_bytes: bytes) -> List[str]:
+    """Extract {{tag}} placeholders even when Word splits runs inside a paragraph."""
+    try:
+        root = etree.fromstring(xml_bytes)
+    except Exception:
+        return []
+    found: set[str] = set()
+    # Concatenate text within every paragraph (<w:p>) so split XML runs don't hide tags
+    for p_el in root.findall(f".//{W}p"):
+        txt = "".join(t.text or "" for t in p_el.findall(f".//{W}t"))
+        for m in re.findall(r"\{\{\s*([a-zA-Z_][a-zA-Z0-9_]*)\s*\}\}", txt):
+            found.add(m)
+    return sorted(found)
+
+
+def scan_docx_tags(raw_bytes: bytes, merge_data: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    """Scan body, tables, headers, and footers of a .docx file for {{merge_tags}}."""
+    locations: Dict[str, List[str]] = {}
+    with zipfile.ZipFile(io.BytesIO(raw_bytes), "r") as zf:
+        for name in sorted(zf.namelist()):
+            if name == "word/document.xml":
+                loc = "body"
+            elif re.match(r"word/header\d*\.xml$", name):
+                loc = "header"
+            elif re.match(r"word/footer\d*\.xml$", name):
+                loc = "footer"
+            else:
+                continue
+            for tag in _extract_tags_from_xml_bytes(zf.read(name)):
+                locations.setdefault(tag, [])
+                if loc not in locations[tag]:
+                    locations[tag].append(loc)
+
+    # Also cross-check with docxtpl AST parser (catches Jinja filters/expressions)
+    try:
+        tpl = DocxTemplate(io.BytesIO(raw_bytes))
+        for tag in tpl.get_undeclared_template_variables() or set():
+            t = str(tag).strip()
+            if t:
+                locations.setdefault(t, ["body"])
+    except Exception:
+        pass
+
+    detected = sorted(locations.keys())
+    known_set = set(STANDARD_WORD_MERGE_KEYS) | {"company_logo"}
+    unknown = [t for t in detected if t not in known_set]
+    known = [t for t in detected if t in known_set]
+
+    provided = merge_data or {}
+    missing = [
+        t
+        for t in known
+        if t != "company_logo" and not str(provided.get(t) or "").strip()
+    ]
+    return {
+        "detected": detected,
+        "known": known,
+        "unknown": unknown,
+        "missing": missing,
+        "locations": locations,
+    }
+
+
+def create_blank_docx_bytes(title: str = "New Document") -> bytes:
+    """Create a clean blank .docx with sensible Letter margins for ONLYOFFICE editing."""
+    doc = Document()
+    for sec in doc.sections:
+        sec.top_margin = Inches(0.75)
+        sec.bottom_margin = Inches(0.75)
+        sec.left_margin = Inches(0.85)
+        sec.right_margin = Inches(0.85)
+    normal_style = doc.styles["Normal"]
+    normal_style.font.name = "Calibri"
+    normal_style.font.size = Pt(11)
+    p = doc.add_paragraph(title or "")
+    if p.runs:
+        p.runs[0].bold = True
+    buf = io.BytesIO()
+    doc.save(buf)
+    return buf.getvalue()
+
+
+def build_letterhead_docx_from_source(source_bytes: bytes) -> bytes:
+    """Keep headers, footers, margins, page size, orientation, styles & logos intact; clear body content only."""
+    doc = Document(io.BytesIO(source_bytes))
+    body = doc.element.body
+    # Remove all body children EXCEPT the final <w:sectPr> (which owns headers, footers, margins & page setup)
+    for child in list(body):
+        if child.tag != f"{W}sectPr":
+            body.remove(child)
+    # Add one empty starter paragraph so the resulting .docx opens cleanly in Word & ONLYOFFICE
+    new_p = etree.Element(f"{W}p")
+    sect_pr = body.find(f"{W}sectPr")
+    if sect_pr is not None:
+        body.insert(body.index(sect_pr), new_p)
+    else:
+        body.append(new_p)
+    buf = io.BytesIO()
+    doc.save(buf)
+    return buf.getvalue()
+

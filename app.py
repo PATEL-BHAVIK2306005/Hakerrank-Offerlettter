@@ -212,6 +212,11 @@ app.config["MAX_CONTENT_LENGTH"] = 60 * 1024 * 1024  # 60 MB upload limit
 app.secret_key = _resolve_flask_secret_key()
 init_db()
 
+from docs_routes import docs_bp
+from docs_store import get_doc_bytes as _docs_get_bytes
+
+app.register_blueprint(docs_bp)
+
 _DEFAULT_ADMIN_USER = "admin"
 
 
@@ -558,7 +563,39 @@ def _build_offer_email(
         cc_list=cc_list,
     )
 
-    msg.attach(MIMEText(plain_text, "plain", "utf-8"))
+    is_completion_mail = "completion letter" in (subject or "").lower()
+    if is_completion_mail:
+        plain_out = (
+            f"{plain_text.rstrip()}\n\n"
+            "Sanskruti Joshi                          Harishankaran Karunanidhi\n"
+            "Marketing Specialist                     CTO & Co-Founder\n"
+            "HackerRank                               HackerRank"
+        )
+        body_paras_html = "".join(
+            f'<p style="margin:0 0 12px;color:#111827;font-size:14px;line-height:1.55;">{html.escape(p).replace(chr(10), "<br>")}</p>'
+            for p in plain_text.strip().split("\n\n")
+            if p.strip()
+        )
+        sig_table_html = f"""<!DOCTYPE html>
+<html><body style="margin:0;padding:12px 0;font-family:Arial,sans-serif;color:#111827;">
+{body_paras_html}
+<table width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;max-width:600px;border-collapse:collapse;border:none;margin-top:14px;">
+  <tr>
+    <td style="width:50%;vertical-align:top;border:none;padding:6px 16px 0 0;font-size:13.5px;line-height:1.45;color:#111827;">
+      <strong>Sanskruti Joshi</strong><br>Marketing Specialist<br>HackerRank
+    </td>
+    <td style="width:50%;vertical-align:top;border:none;padding:6px 0 0 16px;font-size:13.5px;line-height:1.45;color:#111827;">
+      <strong>Harishankaran Karunanidhi</strong><br>CTO &amp; Co-Founder<br>HackerRank
+    </td>
+  </tr>
+</table>
+</body></html>"""
+        alt_part = MIMEMultipart("alternative")
+        alt_part.attach(MIMEText(plain_out, "plain", "utf-8"))
+        alt_part.attach(MIMEText(sig_table_html, "html", "utf-8"))
+        msg.attach(alt_part)
+    else:
+        msg.attach(MIMEText(plain_text, "plain", "utf-8"))
 
     safe_name = re.sub(r"[^a-zA-Z0-9_-]+", "_", candidate_name or "Candidate").strip("_") or "Candidate"
     pdf_filename = f"Offer_Letter_{safe_name}.pdf"
@@ -1197,10 +1234,18 @@ def download_offer_docx(token: str):
         log_candidate_event(offer_id=offer.get("id"), offer_token=token, event_type="downloaded_docx", actor_name=offer.get("candidate_name", ""))
     except Exception:
         pass
-    docx_bytes = html_to_docx_bytes(
-        offer["rendered_html"],
-        title=f"Offer Letter - {offer['candidate_name']}",
-    )
+    gen_doc_id = str((offer.get("merge_data") or {}).get("__generated_doc_id") or "").strip()
+    docx_bytes = b""
+    if gen_doc_id:
+        try:
+            docx_bytes, _, _ = _docs_get_bytes(gen_doc_id)
+        except FileNotFoundError:
+            docx_bytes = b""
+    if not docx_bytes:
+        docx_bytes = html_to_docx_bytes(
+            offer["rendered_html"],
+            title=f"Offer Letter - {offer['candidate_name']}",
+        )
     safe_name = re.sub(r"[^a-zA-Z0-9_-]+", "_", offer["candidate_name"]).strip("_") or "Candidate"
     return send_file(
         io.BytesIO(docx_bytes),

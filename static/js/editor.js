@@ -121,6 +121,7 @@
 
   let activeOfferId = null;
   let activeOfferStatus = "Draft";
+  let activeLinkedDocId = "";
   let isPreviewMode = false;
   let savedSelectionRange = null;
 
@@ -146,6 +147,18 @@
       <p>We are confident in your leadership and look forward to your contributions.</p>
       <p>Congratulations and welcome to the {{company_name}} {{department}}.</p>
       <p style="margin-top: 10px;">Best regards,<br><strong>{{hr_name}}</strong><br>{{hr_title}}<br>{{company_name}}</p>
+    `,
+    completion: `
+      <p style="text-align: center; margin-bottom: 16px;"><img src="/static/img/hackerrank-logo.png" width="210" alt="HackerRank Logo" style="width: 210px; height: auto;" /></p>
+      <p style="text-align: center; margin: 12px 0 22px; font-size: 16px;"><strong><u>HackerRank Campus Crew Program Completion Letter</u></strong></p>
+      <p style="margin: 0 0 12px;"><strong>Date:</strong> {{offer_date}}</p>
+      <p style="margin: 0 0 12px;">To Whom It May Concern,</p>
+      <p style="margin: 0 0 12px; line-height: 1.55;">This letter certifies that <strong>{{candidate_name}}</strong> successfully completed a six-month term as a <strong>{{role_title}}</strong> in the <strong>{{company_name}} {{department}} Program</strong> from May to October.</p>
+      <p style="margin: 0 0 12px; line-height: 1.55;">During the program, <strong>{{greeting_name}}</strong> supported {{company_name}}'s presence within their campus community by driving student engagement, promoting technical initiatives, and contributing to the growth of the local developer ecosystem.</p>
+      <p style="margin: 0 0 12px; line-height: 1.55;">The {{company_name}} {{department}} Program is a student ambassador program. Participation is voluntary and does not constitute employment, an internship, or any employer-employee relationship with {{company_name}}. Any merchandise or platform access provided during the program were offered as program perks and do not constitute wages or compensation. This letter recognizes successful completion of the program and should not be interpreted as an employment or work experience certificate.</p>
+      <p style="margin: 0 0 24px; line-height: 1.55;">We thank <strong>{{greeting_name}}</strong> for their contributions and wish them continued success in their future endeavors.</p>
+      <p style="text-align: left; margin: 0 0 4px;"><img src="/static/img/harishankaran-signature.png" width="185" alt="Harishankaran Karunanidhi Signature" style="width: 185px; height: auto;" /></p>
+      <p style="text-align: left; margin: 0; line-height: 1.4;"><strong>Harishankaran Karunanidhi</strong><br>CTO &amp; Co-Founder<br>HackerRank</p>
     `,
     standard: `
       <h1 style="text-align: center;">{{company_name}}</h1>
@@ -237,6 +250,9 @@
     document.querySelectorAll("[data-merge]").forEach((input) => {
       data[input.dataset.merge] = input.value;
     });
+    if (activeLinkedDocId) {
+      data.__generated_doc_id = activeLinkedDocId;
+    }
     return data;
   }
 
@@ -957,6 +973,159 @@
 
   loadWordTemplates();
 
+  // Sidebar Section 2: Saved SuperDoc Word Files (+ upload, Open Saved Docs, Load & Send)
+  const sidebarDocsList = document.getElementById("sidebarDocsList");
+  const sidebarQuickDocxInput = document.getElementById("sidebarQuickDocxInput");
+  const sidebarActiveDocBadge = document.getElementById("sidebarActiveDocBadge");
+  const sidebarActiveDocLabel = document.getElementById("sidebarActiveDocLabel");
+  const btnClearActiveDoc = document.getElementById("btnClearActiveDoc");
+  let sidebarDocsCache = [];
+
+  function syncActiveDocBadge() {
+    if (!sidebarActiveDocBadge || !sidebarActiveDocLabel) return;
+    const found = sidebarDocsCache.find((d) => d.id === activeLinkedDocId);
+    if (activeLinkedDocId && found) {
+      sidebarActiveDocBadge.hidden = false;
+      sidebarActiveDocLabel.textContent = `Linked: ${found.title} (v${found.current_version})`;
+    } else if (activeLinkedDocId) {
+      sidebarActiveDocBadge.hidden = false;
+      sidebarActiveDocLabel.textContent = `Linked: ${activeLinkedDocId}`;
+    } else {
+      sidebarActiveDocBadge.hidden = true;
+      sidebarActiveDocLabel.textContent = "";
+    }
+  }
+
+  function renderSidebarDocsList() {
+    if (!sidebarDocsList) return;
+    if (!sidebarDocsCache.length) {
+      sidebarDocsList.innerHTML = '<div style="font-size:11.5px;color:var(--text-muted);padding:4px 2px;">No saved Docs yet. Click <strong>+</strong> to upload a .docx file.</div>';
+      return;
+    }
+    sidebarDocsList.innerHTML = "";
+    sidebarDocsCache.slice(0, 12).forEach((d) => {
+      const isAct = activeLinkedDocId === d.id;
+      const card = document.createElement("div");
+      card.style.cssText = isAct
+        ? "border:1px solid #00ea64;background:rgba(0,234,100,0.12);border-radius:8px;padding:7px 9px;display:flex;flex-direction:column;gap:4px;"
+        : "border:1px solid var(--border);background:rgba(15,23,42,0.28);border-radius:8px;padding:7px 9px;display:flex;flex-direction:column;gap:4px;";
+      card.innerHTML = `
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
+          <strong style="font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(d.title)}</strong>
+          <span style="font-size:10px;color:#86efac;flex-shrink:0;">v${d.current_version}</span>
+        </div>
+        <div style="display:flex;gap:4px;align-items:center;flex-wrap:wrap;">
+          <button type="button" class="btn btn-primary btn-sm js-sb-load-doc" style="padding:2px 7px;font-size:11px;">Load</button>
+          <button type="button" class="btn btn-secondary btn-sm js-sb-merge-doc" style="padding:2px 7px;font-size:11px;" title="Merge Candidate Data tags ({{candidate_name}}, etc.) into this .docx via docxtpl">Merge</button>
+          <a href="/docs/${encodeURIComponent(d.id)}/edit" class="btn btn-secondary btn-sm" style="padding:2px 7px;font-size:11px;text-decoration:none;">Edit</a>
+          <a href="/api/docs/${encodeURIComponent(d.id)}/download" class="btn btn-ghost btn-sm" style="padding:2px 6px;font-size:11px;text-decoration:none;">.docx</a>
+        </div>
+      `;
+      card.querySelector(".js-sb-load-doc").addEventListener("click", async () => {
+        try {
+          const res = await fetch(`/api/docs/${encodeURIComponent(d.id)}/preview-html`);
+          const data = await res.json();
+          if (!res.ok) throw new Error(data.error || "Could not load document");
+          setMode(false);
+          editor.innerHTML = data.html || "<p></p>";
+          activeLinkedDocId = d.id;
+          syncActiveDocBadge();
+          renderSidebarDocsList();
+          markUnsaved();
+          updateStats();
+          syncPreviewIfActive();
+          showToast(`Loaded "${d.title}" (v${d.current_version}) — ready to Send`);
+        } catch (err) {
+          showToast(err.message);
+        }
+      });
+      card.querySelector(".js-sb-merge-doc").addEventListener("click", async () => {
+        try {
+          const mergeData = getMergeData();
+          const res = await fetch(`/api/docs/${encodeURIComponent(d.id)}/generate`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              merge_data: mergeData,
+              offer_id: activeOfferId || null,
+            }),
+          });
+          const data = await res.json();
+          if (!res.ok) throw new Error(data.error || "Merge failed");
+          const genDoc = data.doc;
+          activeLinkedDocId = genDoc.id;
+          const prevRes = await fetch(`/api/docs/${encodeURIComponent(genDoc.id)}/preview-html`);
+          if (prevRes.ok) {
+            const prevData = await prevRes.json();
+            setMode(false);
+            editor.innerHTML = prevData.html || editor.innerHTML;
+          }
+          await loadSidebarDocs();
+          markUnsaved();
+          updateStats();
+          syncPreviewIfActive();
+          showToast(`Merged "${d.title}" for ${mergeData.candidate_name || "Candidate"} — ready to Send`);
+        } catch (err) {
+          showToast(err.message);
+        }
+      });
+      sidebarDocsList.appendChild(card);
+    });
+  }
+
+  const btnExpandDocsSection = document.getElementById("btnExpandDocsSection");
+  let docsExpanded = localStorage.getItem("offer_studio_docs_expanded") === "1";
+  function syncDocsExpanded() {
+    if (!sidebarDocsList || !btnExpandDocsSection) return;
+    sidebarDocsList.style.maxHeight = docsExpanded ? "480px" : "185px";
+    btnExpandDocsSection.textContent = docsExpanded ? "Compact" : "Expand";
+  }
+  btnExpandDocsSection?.addEventListener("click", () => {
+    docsExpanded = !docsExpanded;
+    localStorage.setItem("offer_studio_docs_expanded", docsExpanded ? "1" : "0");
+    syncDocsExpanded();
+  });
+  syncDocsExpanded();
+
+  async function loadSidebarDocs() {
+    if (!sidebarDocsList) return;
+    try {
+      const res = await fetch("/api/docs");
+      if (!res.ok) return;
+      const data = await res.json();
+      sidebarDocsCache = data.docs || [];
+      syncActiveDocBadge();
+      renderSidebarDocsList();
+    } catch (_) {}
+  }
+
+  sidebarQuickDocxInput?.addEventListener("change", async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    const fd = new FormData();
+    fd.append("file", file);
+    try {
+      const res = await fetch("/api/docs/upload", { method: "POST", body: fd });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Upload failed");
+      showToast(`Added "${data.doc.title}" to Docs Word Files`);
+      await loadSidebarDocs();
+    } catch (err) {
+      showToast(err.message);
+    }
+  });
+
+  btnClearActiveDoc?.addEventListener("click", () => {
+    activeLinkedDocId = "";
+    syncActiveDocBadge();
+    renderSidebarDocsList();
+    markUnsaved();
+    showToast("Detached linked SuperDoc file");
+  });
+
+  loadSidebarDocs();
+
   document.getElementById("btnExportDocx").addEventListener("click", async () => {
     try {
       const mergeData = getMergeData();
@@ -1419,17 +1588,53 @@
     });
   });
 
-  let cachedOfferEmailTemplates = [];
+  const COMPLETION_EMAIL_SUBJECT = "Completion Letter - {{company_name}} {{department}} Program";
+  const COMPLETION_EMAIL_BODY = [
+    "Dear {{greeting_name}},",
+    "",
+    "Congratulations on successfully completing your six-month term as a {{role_title}} in the {{company_name}} {{department}} Program!",
+    "",
+    "Thank you for your dedication, leadership, and meaningful contributions toward driving student engagement, promoting technical initiatives, and growing the developer community at {{institution}}.",
+    "",
+    "Please find your official Program Completion Letter attached to this email as a PDF document.",
+    "",
+    "We wish you continued success in all your future endeavors!",
+    "",
+    "Warm regards,",
+  ].join("\n");
+
+  const BUILTIN_OFFER_EMAIL_PRESETS = [
+    {
+      slug: "__builtin_offer",
+      name: "Offer Letter (Default)",
+      subject: "Offer Letter - {{company_name}} {{department}}",
+      body: DEFAULT_EMAIL_BODY,
+      cc: "",
+      cc_campus_crew: false,
+      builtin: true,
+    },
+    {
+      slug: "__builtin_completion",
+      name: "Completion Letter (Sanskruti & Hari Sir)",
+      subject: COMPLETION_EMAIL_SUBJECT,
+      body: COMPLETION_EMAIL_BODY,
+      cc: "",
+      cc_campus_crew: false,
+      builtin: true,
+    },
+  ];
+
+  let cachedOfferEmailTemplates = [...BUILTIN_OFFER_EMAIL_PRESETS];
 
   async function refreshOfferEmailTemplates(selectSlug = "") {
     try {
       const res = await fetch("/api/email-templates?scope=offer");
-      if (!res.ok) return;
-      const data = await res.json();
-      cachedOfferEmailTemplates = data.templates || [];
+      const data = res.ok ? await res.json() : { templates: [] };
+      const savedList = data.templates || [];
+      cachedOfferEmailTemplates = [...BUILTIN_OFFER_EMAIL_PRESETS, ...savedList];
       [
-        { selId: "sendSavedEmailSelect", placeholder: "-- Load Saved Email Template --" },
-        { selId: "bulkSavedEmailSelect", placeholder: "-- Load Saved Email Template --" },
+        { selId: "sendSavedEmailSelect", placeholder: "-- Select Email Template --" },
+        { selId: "bulkSavedEmailSelect", placeholder: "-- Select Email Template --" },
       ].forEach(({ selId, placeholder }) => {
         const sel = document.getElementById(selId);
         if (!sel) return;
@@ -1705,6 +1910,27 @@
 
   document.getElementById("btnRefreshOffers").addEventListener("click", () => {
     withSuspense(offersList, () => loadOffers(), SUSPENSE_LOAD_MS);
+  });
+
+  document.getElementById("btnNewOfferFromLastTemplate")?.addEventListener("click", () => {
+    // Reuse the current/past template HTML verbatim; start a fresh draft for a new candidate
+    activeOfferId = null;
+    activeOfferStatus = "Draft";
+    activeLinkedDocId = "";
+    syncActiveDocBadge();
+    ["field_candidate_name", "field_greeting_name", "field_candidate_email", "field_institution"].forEach((id) => {
+      const el = document.getElementById(id);
+      if (el) el.value = "";
+    });
+    const sendTo = document.getElementById("send_to_email");
+    if (sendTo) sendTo.value = "";
+    setOfferDateToToday();
+    setMode(false);
+    saveMergePrefs();
+    saveIndicator.textContent = "New offer draft (template kept)";
+    updateStats();
+    showToast("New Offer Letter started with your current template!");
+    document.getElementById("field_candidate_name")?.focus();
   });
 
   // =========================================================================

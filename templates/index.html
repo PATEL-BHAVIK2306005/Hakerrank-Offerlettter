@@ -89,6 +89,7 @@
       </div>
 
       <div class="topbar-actions">
+        <a href="/docs" class="btn btn-outline" title="In-App SuperDoc DOCX Editor">Docs</a>
         <label class="btn btn-ghost file-upload-btn" title="Import an existing Word (.docx) file">
           Import Word
           <input id="importDocxInput" type="file" accept=".docx" hidden />
@@ -276,15 +277,16 @@
       <aside class="sidebar-left">
         <div class="panel-section">
           <div class="panel-header">
-            <h3>Templates &amp; Dual Word Engine</h3>
+            <h3>Templates</h3>
           </div>
           <div class="template-pills template-pills-2col">
             <button type="button" class="tpl-btn active" data-template="hackerrank">HackerRank Crew</button>
+            <button type="button" class="tpl-btn" data-template="completion">Completion Letter</button>
             <button type="button" class="tpl-btn" data-template="standard">Full-Time Tech</button>
             <button type="button" class="tpl-btn" data-template="internship">Internship</button>
             <button type="button" class="tpl-btn" data-template="executive">Executive</button>
           </div>
-          <div style="margin-top:10px;padding-top:10px;border-top:1px solid var(--border);display:flex;flex-direction:column;gap:6px;">
+          <div hidden style="margin-top:10px;padding-top:10px;border-top:1px solid var(--border);display:flex;flex-direction:column;gap:6px;">
             <label class="field" style="gap:3px;">
               <span>Word Export Engine</span>
               <select id="wordEngineSelect" title="Choose Dual Word Engine">
@@ -418,6 +420,29 @@
           </div>
           {% endraw %}
         </div>
+
+        <!-- Last Section: Saved SuperDoc Word Files (+ Add, Expand, Merge, Load & Send with 8K PDF) -->
+        <div class="panel-section" id="docsWordFilesSection">
+          <div class="panel-header" style="align-items:center;gap:6px;flex-wrap:wrap;">
+            <h3>Docs Word Files</h3>
+            <div style="display:flex;align-items:center;gap:4px;">
+              <label class="btn btn-primary btn-sm file-upload-btn" title="Add / Upload .docx file (max 20 MB)" style="padding:2px 8px;font-size:14px;line-height:1.1;cursor:pointer;">
+                +
+                <input id="sidebarQuickDocxInput" type="file" accept=".docx,.doc" hidden />
+              </label>
+              <a href="/docs" class="btn btn-secondary btn-sm" title="Open Saved Docs (SuperDoc Studio)" style="padding:3px 7px;font-size:11px;text-decoration:none;">Open Saved Docs</a>
+              <button type="button" class="btn btn-ghost btn-sm" id="btnExpandDocsSection" title="Expand / Compact list" style="padding:2px 6px;font-size:11px;">Expand</button>
+            </div>
+          </div>
+          <div id="docsSectionBody">
+            <div id="sidebarActiveDocBadge" hidden style="font-size:11px;padding:5px 8px;border-radius:7px;background:rgba(0,234,100,0.12);border:1px solid rgba(0,234,100,0.32);color:#86efac;margin-bottom:6px;display:flex;align-items:center;justify-content:space-between;gap:6px;">
+              <span id="sidebarActiveDocLabel" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;"></span>
+              <button type="button" id="btnClearActiveDoc" title="Detach linked Docx" style="background:none;border:none;color:#86efac;cursor:pointer;font-size:12px;padding:0;">✕</button>
+            </div>
+            <div id="sidebarDocsList" style="display:flex;flex-direction:column;gap:6px;max-height:185px;overflow-y:auto;"></div>
+            <div style="font-size:10.5px;color:var(--text-muted);margin-top:6px;">8K Ultra-HD PDF enabled for email attachments.</div>
+          </div>
+        </div>
       </aside>
 
       <!-- Center: Live Word Paper Canvas -->
@@ -442,7 +467,10 @@
       <aside class="sidebar-right">
         <div class="panel-header sticky-header">
           <h3>Shared Offers</h3>
-          <button type="button" class="btn-link" id="btnRefreshOffers">Refresh</button>
+          <div style="display:flex;align-items:center;gap:8px;">
+            <button type="button" class="btn btn-primary btn-sm" id="btnNewOfferFromLastTemplate" title="New Offer Letter reusing current/past template" style="padding:1px 8px;font-size:15px;line-height:1.2;">+</button>
+            <button type="button" class="btn-link" id="btnRefreshOffers">Refresh</button>
+          </div>
         </div>
         <div id="offersList" class="offers-list">
           <div class="empty-state">No offers saved or sent yet.</div>
