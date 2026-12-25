@@ -121,6 +121,7 @@
 
   let activeOfferId = null;
   let activeOfferStatus = "Draft";
+  let activeLinkedDocId = "";
   let isPreviewMode = false;
   let savedSelectionRange = null;
 
@@ -237,6 +238,9 @@
     document.querySelectorAll("[data-merge]").forEach((input) => {
       data[input.dataset.merge] = input.value;
     });
+    if (activeLinkedDocId) {
+      data.__generated_doc_id = activeLinkedDocId;
+    }
     return data;
   }
 
@@ -956,6 +960,114 @@
   });
 
   loadWordTemplates();
+
+  // Sidebar Section 2: Saved SuperDoc Word Files (+ upload, Open Saved Docs, Load & Send)
+  const sidebarDocsList = document.getElementById("sidebarDocsList");
+  const sidebarQuickDocxInput = document.getElementById("sidebarQuickDocxInput");
+  const sidebarActiveDocBadge = document.getElementById("sidebarActiveDocBadge");
+  const sidebarActiveDocLabel = document.getElementById("sidebarActiveDocLabel");
+  const btnClearActiveDoc = document.getElementById("btnClearActiveDoc");
+  let sidebarDocsCache = [];
+
+  function syncActiveDocBadge() {
+    if (!sidebarActiveDocBadge || !sidebarActiveDocLabel) return;
+    const found = sidebarDocsCache.find((d) => d.id === activeLinkedDocId);
+    if (activeLinkedDocId && found) {
+      sidebarActiveDocBadge.hidden = false;
+      sidebarActiveDocLabel.textContent = `Linked: ${found.title} (v${found.current_version})`;
+    } else if (activeLinkedDocId) {
+      sidebarActiveDocBadge.hidden = false;
+      sidebarActiveDocLabel.textContent = `Linked: ${activeLinkedDocId}`;
+    } else {
+      sidebarActiveDocBadge.hidden = true;
+      sidebarActiveDocLabel.textContent = "";
+    }
+  }
+
+  function renderSidebarDocsList() {
+    if (!sidebarDocsList) return;
+    if (!sidebarDocsCache.length) {
+      sidebarDocsList.innerHTML = '<div style="font-size:11.5px;color:var(--text-muted);padding:4px 2px;">No saved Docs yet. Click <strong>+</strong> to upload a .docx file.</div>';
+      return;
+    }
+    sidebarDocsList.innerHTML = "";
+    sidebarDocsCache.slice(0, 12).forEach((d) => {
+      const isAct = activeLinkedDocId === d.id;
+      const card = document.createElement("div");
+      card.style.cssText = isAct
+        ? "border:1px solid #00ea64;background:rgba(0,234,100,0.12);border-radius:8px;padding:7px 9px;display:flex;flex-direction:column;gap:4px;"
+        : "border:1px solid var(--border);background:rgba(15,23,42,0.28);border-radius:8px;padding:7px 9px;display:flex;flex-direction:column;gap:4px;";
+      card.innerHTML = `
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
+          <strong style="font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(d.title)}</strong>
+          <span style="font-size:10px;color:#86efac;flex-shrink:0;">v${d.current_version}</span>
+        </div>
+        <div style="display:flex;gap:5px;align-items:center;">
+          <button type="button" class="btn btn-primary btn-sm js-sb-load-doc" style="padding:2px 7px;font-size:11px;">Load</button>
+          <a href="/docs/${encodeURIComponent(d.id)}/edit" class="btn btn-secondary btn-sm" style="padding:2px 7px;font-size:11px;text-decoration:none;">Edit</a>
+          <a href="/api/docs/${encodeURIComponent(d.id)}/download" class="btn btn-ghost btn-sm" style="padding:2px 6px;font-size:11px;text-decoration:none;">.docx</a>
+        </div>
+      `;
+      card.querySelector(".js-sb-load-doc").addEventListener("click", async () => {
+        try {
+          const res = await fetch(`/api/docs/${encodeURIComponent(d.id)}/preview-html`);
+          const data = await res.json();
+          if (!res.ok) throw new Error(data.error || "Could not load document");
+          setMode(false);
+          editor.innerHTML = data.html || "<p></p>";
+          activeLinkedDocId = d.id;
+          syncActiveDocBadge();
+          renderSidebarDocsList();
+          markUnsaved();
+          updateStats();
+          syncPreviewIfActive();
+          showToast(`Loaded "${d.title}" (v${d.current_version}) — ready to Send`);
+        } catch (err) {
+          showToast(err.message);
+        }
+      });
+      sidebarDocsList.appendChild(card);
+    });
+  }
+
+  async function loadSidebarDocs() {
+    if (!sidebarDocsList) return;
+    try {
+      const res = await fetch("/api/docs");
+      if (!res.ok) return;
+      const data = await res.json();
+      sidebarDocsCache = data.docs || [];
+      syncActiveDocBadge();
+      renderSidebarDocsList();
+    } catch (_) {}
+  }
+
+  sidebarQuickDocxInput?.addEventListener("change", async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    const fd = new FormData();
+    fd.append("file", file);
+    try {
+      const res = await fetch("/api/docs/upload", { method: "POST", body: fd });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Upload failed");
+      showToast(`Added "${data.doc.title}" to Docs Word Files`);
+      await loadSidebarDocs();
+    } catch (err) {
+      showToast(err.message);
+    }
+  });
+
+  btnClearActiveDoc?.addEventListener("click", () => {
+    activeLinkedDocId = "";
+    syncActiveDocBadge();
+    renderSidebarDocsList();
+    markUnsaved();
+    showToast("Detached linked SuperDoc file");
+  });
+
+  loadSidebarDocs();
 
   document.getElementById("btnExportDocx").addEventListener("click", async () => {
     try {

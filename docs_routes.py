@@ -30,6 +30,7 @@ from docx_utils import (
     build_letterhead_docx_from_source,
     build_starter_docxtpl_bytes,
     create_blank_docx_bytes,
+    docx_bytes_to_html,
     render_docxtpl_bytes,
     scan_docx_tags,
 )
@@ -231,6 +232,17 @@ def api_docs_download(doc_id: str):
         as_attachment=as_attach,
         download_name=rec.get("filename") or f"{doc_id}.docx",
     )
+
+
+@docs_bp.route("/api/docs/<doc_id>/preview-html", methods=["GET"])
+@_require_login
+def api_docs_preview_html(doc_id: str):
+    """Read-only preview HTML for loading a saved SuperDoc file into the Send/Offer Studio without mutating the .docx."""
+    try:
+        raw, rec, ver = get_doc_bytes(doc_id)
+    except FileNotFoundError as exc:
+        return jsonify({"error": str(exc)}), 404
+    return jsonify({"ok": True, "doc": rec, "version": ver, "html": docx_bytes_to_html(raw)})
 
 
 @docs_bp.route("/api/docs/<doc_id>/versions", methods=["GET"])

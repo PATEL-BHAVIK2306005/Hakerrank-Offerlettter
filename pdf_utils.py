@@ -450,13 +450,13 @@ def _render_runs_line(pdf: _OfferPDF, runs: List[dict], base_size: float, defaul
     pdf.ln(line_h)
 
 
-_4K_IMG_CACHE: Dict[str, Tuple[bytes, int, int]] = {}
+_8K_IMG_CACHE: Dict[str, Tuple[bytes, int, int]] = {}
 
 
-def _prepare_4k_image_stream(raw: bytes, target_edge: int = 2048, max_edge: int = 2560) -> Tuple[io.BytesIO, int, int]:
-    """Upsample/optimize embedded logos & images to crisp 2048px+ 4K-grade lossless PNG."""
-    cache_key = hashlib.sha256(raw).hexdigest()
-    cached = _4K_IMG_CACHE.get(cache_key)
+def _prepare_4k_image_stream(raw: bytes, target_edge: int = 3840, max_edge: int = 7680) -> Tuple[io.BytesIO, int, int]:
+    """Upsample/optimize embedded logos & images to crisp 8K-grade (up to 7680px) lossless PNG."""
+    cache_key = f"8k:{hashlib.sha256(raw).hexdigest()}"
+    cached = _8K_IMG_CACHE.get(cache_key)
     if cached:
         png_bytes, px_w, px_h = cached
         return io.BytesIO(png_bytes), px_w, px_h
@@ -467,7 +467,7 @@ def _prepare_4k_image_stream(raw: bytes, target_edge: int = 2048, max_edge: int 
         px_w, px_h = im.size
         long_edge = max(px_w, px_h)
         if long_edge > 0 and long_edge < target_edge:
-            scale = min(4.0, target_edge / float(long_edge))
+            scale = min(6.0, target_edge / float(long_edge))
             new_w = max(1, int(round(px_w * scale)))
             new_h = max(1, int(round(px_h * scale)))
             if max(new_w, new_h) > max_edge:
@@ -475,15 +475,15 @@ def _prepare_4k_image_stream(raw: bytes, target_edge: int = 2048, max_edge: int 
                 new_w = max(1, int(round(new_w * cap_scale)))
                 new_h = max(1, int(round(new_h * cap_scale)))
             im = im.resize((new_w, new_h), Image.Resampling.LANCZOS)
-            im = im.filter(ImageFilter.UnsharpMask(radius=0.8, percent=45, threshold=2))
+            im = im.filter(ImageFilter.UnsharpMask(radius=0.9, percent=55, threshold=2))
             px_w, px_h = im.size
         out_buf = io.BytesIO()
-        im.save(out_buf, format="PNG", compress_level=1)
-        png_bytes = out_buf.getvalue()
-        if len(_4K_IMG_CACHE) > 24:
-            _4K_IMG_CACHE.clear()
-        _4K_IMG_CACHE[cache_key] = (png_bytes, px_w, px_h)
-        return io.BytesIO(png_bytes), px_w, px_h
+        im.save(out_buf, format="PNG", optimize=True, compress_level=6)
+        img_bytes = out_buf.getvalue()
+        if len(_8K_IMG_CACHE) > 24:
+            _8K_IMG_CACHE.clear()
+        _8K_IMG_CACHE[cache_key] = (img_bytes, px_w, px_h)
+        return io.BytesIO(img_bytes), px_w, px_h
 
 
 def html_to_pdf_bytes(
@@ -500,7 +500,7 @@ def html_to_pdf_bytes(
     pdf = _OfferPDF(watermark=watermark, page_margin=page_margin)
     pdf.set_compression(True)
     pdf.set_title(title)
-    pdf.set_creator("HackerRank OfferLetter Studio (2048px 4K PDF)")
+    pdf.set_creator("HackerRank OfferLetter Studio (8K Ultra-HD PDF)")
     pdf.add_page()
 
     avail_w = pdf.w - pdf.l_margin - pdf.r_margin
