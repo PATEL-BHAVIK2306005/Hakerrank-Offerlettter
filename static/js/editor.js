@@ -148,6 +148,18 @@
       <p>Congratulations and welcome to the {{company_name}} {{department}}.</p>
       <p style="margin-top: 10px;">Best regards,<br><strong>{{hr_name}}</strong><br>{{hr_title}}<br>{{company_name}}</p>
     `,
+    completion: `
+      <p style="text-align: center; margin-bottom: 16px;"><img src="/static/img/hackerrank-logo.png" width="210" alt="HackerRank Logo" style="width: 210px; height: auto;" /></p>
+      <p style="text-align: center; margin: 12px 0 22px; font-size: 16px;"><strong><u>HackerRank Campus Crew Program Completion Letter</u></strong></p>
+      <p style="margin: 0 0 12px;"><strong>Date:</strong> {{offer_date}}</p>
+      <p style="margin: 0 0 12px;">To Whom It May Concern,</p>
+      <p style="margin: 0 0 12px; line-height: 1.55;">This letter certifies that <strong>{{candidate_name}}</strong> successfully completed a six-month term as a <strong>{{role_title}}</strong> in the <strong>{{company_name}} {{department}} Program</strong> from May to October.</p>
+      <p style="margin: 0 0 12px; line-height: 1.55;">During the program, <strong>{{greeting_name}}</strong> supported {{company_name}}'s presence within their campus community by driving student engagement, promoting technical initiatives, and contributing to the growth of the local developer ecosystem.</p>
+      <p style="margin: 0 0 12px; line-height: 1.55;">The {{company_name}} {{department}} Program is a student ambassador program. Participation is voluntary and does not constitute employment, an internship, or any employer-employee relationship with {{company_name}}. Any merchandise or platform access provided during the program were offered as program perks and do not constitute wages or compensation. This letter recognizes successful completion of the program and should not be interpreted as an employment or work experience certificate.</p>
+      <p style="margin: 0 0 24px; line-height: 1.55;">We thank <strong>{{greeting_name}}</strong> for their contributions and wish them continued success in their future endeavors.</p>
+      <p style="text-align: left; margin: 0 0 4px;"><img src="/static/img/harishankaran-signature.png" width="185" alt="Harishankaran Karunanidhi Signature" style="width: 185px; height: auto;" /></p>
+      <p style="text-align: left; margin: 0; line-height: 1.4;"><strong>Harishankaran Karunanidhi</strong><br>CTO &amp; Co-Founder<br>HackerRank</p>
+    `,
     standard: `
       <h1 style="text-align: center;">{{company_name}}</h1>
       <p style="text-align: center; color: #64748b;">Official Offer of Employment · {{offer_date}}</p>
@@ -1576,17 +1588,53 @@
     });
   });
 
-  let cachedOfferEmailTemplates = [];
+  const COMPLETION_EMAIL_SUBJECT = "Completion Letter - {{company_name}} {{department}} Program";
+  const COMPLETION_EMAIL_BODY = [
+    "Dear {{greeting_name}},",
+    "",
+    "Congratulations on successfully completing your six-month term as a {{role_title}} in the {{company_name}} {{department}} Program!",
+    "",
+    "Thank you for your dedication, leadership, and meaningful contributions toward driving student engagement, promoting technical initiatives, and growing the developer community at {{institution}}.",
+    "",
+    "Please find your official Program Completion Letter attached to this email as a PDF document.",
+    "",
+    "We wish you continued success in all your future endeavors!",
+    "",
+    "Warm regards,",
+  ].join("\n");
+
+  const BUILTIN_OFFER_EMAIL_PRESETS = [
+    {
+      slug: "__builtin_offer",
+      name: "Offer Letter (Default)",
+      subject: "Offer Letter - {{company_name}} {{department}}",
+      body: DEFAULT_EMAIL_BODY,
+      cc: "",
+      cc_campus_crew: false,
+      builtin: true,
+    },
+    {
+      slug: "__builtin_completion",
+      name: "Completion Letter (Sanskruti & Hari Sir)",
+      subject: COMPLETION_EMAIL_SUBJECT,
+      body: COMPLETION_EMAIL_BODY,
+      cc: "",
+      cc_campus_crew: false,
+      builtin: true,
+    },
+  ];
+
+  let cachedOfferEmailTemplates = [...BUILTIN_OFFER_EMAIL_PRESETS];
 
   async function refreshOfferEmailTemplates(selectSlug = "") {
     try {
       const res = await fetch("/api/email-templates?scope=offer");
-      if (!res.ok) return;
-      const data = await res.json();
-      cachedOfferEmailTemplates = data.templates || [];
+      const data = res.ok ? await res.json() : { templates: [] };
+      const savedList = data.templates || [];
+      cachedOfferEmailTemplates = [...BUILTIN_OFFER_EMAIL_PRESETS, ...savedList];
       [
-        { selId: "sendSavedEmailSelect", placeholder: "-- Load Saved Email Template --" },
-        { selId: "bulkSavedEmailSelect", placeholder: "-- Load Saved Email Template --" },
+        { selId: "sendSavedEmailSelect", placeholder: "-- Select Email Template --" },
+        { selId: "bulkSavedEmailSelect", placeholder: "-- Select Email Template --" },
       ].forEach(({ selId, placeholder }) => {
         const sel = document.getElementById(selId);
         if (!sel) return;

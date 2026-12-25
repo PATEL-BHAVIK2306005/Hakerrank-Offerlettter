@@ -206,8 +206,16 @@ class _HTMLToPdfBlocks(HTMLParser):
         if tag == "blockquote" and blk_indent <= 0.0:
             blk_indent = 10.0
 
-        if tag == "img":
+        elif tag == "img":
             parent_align = self._current_block.get("align") if self._current_block else None
+            if self._in_cell and self._current_block is not None:
+                self._current_block.setdefault("images", []).append(
+                    {
+                        "src": attr_map.get("src", ""),
+                        "width": css.get("width") or attr_map.get("width") or "",
+                    }
+                )
+                return
             self._flush_block()
             self.blocks.append(
                 {
@@ -260,6 +268,12 @@ class _HTMLToPdfBlocks(HTMLParser):
             self._flush_block()
             self._in_table = True
             self._current_table = []
+            b_css = (css.get("border") or "").lower()
+            self._current_table_borderless = bool(
+                attr_map.get("data-borderless") == "true"
+                or "none" in b_css
+                or b_css.strip() == "0"
+            )
         elif tag == "tr" and self._in_table:
             self._current_row = []
         elif tag in ("td", "th") and self._in_table:
@@ -295,9 +309,16 @@ class _HTMLToPdfBlocks(HTMLParser):
             self._current_row = None
         elif tag == "table" and self._in_table:
             if self._current_table:
-                self.blocks.append({"kind": "table", "rows": self._current_table})
+                self.blocks.append(
+                    {
+                        "kind": "table",
+                        "rows": self._current_table,
+                        "borderless": bool(getattr(self, "_current_table_borderless", False)),
+                    }
+                )
             self._in_table = False
             self._current_table = None
+            self._current_table_borderless = False
 
     def handle_data(self, data: str) -> None:
         if not data:
@@ -549,17 +570,40 @@ def html_to_pdf_bytes(
             rows = block.get("rows", [])
             if not rows:
                 continue
+            borderless = bool(block.get("borderless"))
             col_count = max(len(r) for r in rows)
             col_w = avail_w / max(1, col_count)
             pdf.ln(1.5)
             for row in rows:
-                is_header = any(c.get("kind") == "th" for c in row)
+                is_header = (not borderless) and any(c.get("kind") == "th" for c in row)
                 cell_texts = [
                     _safe_text(pdf, "".join(run["text"] for run in cell.get("runs", [])).strip())
                     for cell in row
                 ]
                 while len(cell_texts) < col_count:
                     cell_texts.append("")
+                max_img_h = 0.0
+                cell_imgs: List[List[Tuple[io.BytesIO, float, float]]] = []
+                for cell in row:
+                    imgs_out: List[Tuple[io.BytesIO, float, float]] = []
+                    for im_meta in cell.get("images", []):
+                        raw_im = resolve_image_bytes(im_meta.get("src", ""))
+                        if raw_im:
+                            try:
+                                istream, ipx_w, ipx_h = _prepare_4k_image_stream(raw_im)
+                                req_w = 36.0
+                                wm = re.match(r"(\d+)", str(im_meta.get("width", "")))
+                                if wm:
+                                    req_w = max(18.0, min(col_w - 6.0, float(wm.group(1)) * 0.264583))
+                                ih = req_w * (ipx_h / max(1, ipx_w))
+                                imgs_out.append((istream, req_w, ih))
+                                max_img_h = max(max_img_h, ih + 2.0)
+                            except Exception:
+                                pass
+                    cell_imgs.append(imgs_out)
+                while len(cell_imgs) < col_count:
+                    cell_imgs.append([])
+
                 pdf.set_font(pdf.font_family_name, "B" if is_header else "", 10.5)
                 pdf.set_text_color(15, 23, 42)
                 pdf.set_draw_color(203, 213, 225)
@@ -569,16 +613,24 @@ def html_to_pdf_bytes(
                     max(1, len(pdf.multi_cell(col_w - 4, 5.2, txt, dry_run=True, output="LINES")))
                     for txt in cell_texts
                 ]
-                row_h = max(line_counts) * 5.2 + 2.6
+                row_h = max_img_h + max(line_counts) * 5.2 + 2.6
                 if pdf.get_y() + row_h > pdf.h - pdf.b_margin:
                     pdf.add_page()
                 start_y = pdf.get_y()
                 start_x = pdf.l_margin
                 for idx, txt in enumerate(cell_texts):
                     cx = start_x + idx * col_w
-                    pdf.set_xy(cx, start_y)
-                    pdf.rect(cx, start_y, col_w, row_h, style="DF")
-                    pdf.set_xy(cx + 2, start_y + 1.3)
+                    if not borderless:
+                        pdf.set_xy(cx, start_y)
+                        pdf.rect(cx, start_y, col_w, row_h, style="DF")
+                    text_y = start_y + 1.3
+                    if cell_imgs[idx]:
+                        for istream, rw, ih in cell_imgs[idx]:
+                            pdf.image(istream, x=cx + 2, y=text_y, w=rw)
+                            text_y += ih + 1.5
+                    elif max_img_h > 0:
+                        text_y = start_y + max_img_h
+                    pdf.set_xy(cx + 2, text_y)
                     pdf.multi_cell(col_w - 4, 5.2, txt, border=0, align="L")
                 pdf.set_y(start_y + row_h)
             pdf.ln(2.5)
