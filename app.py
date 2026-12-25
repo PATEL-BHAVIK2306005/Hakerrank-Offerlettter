@@ -517,6 +517,7 @@ def _build_offer_email(
     include_confirmation_link: bool,
     cc_list: List[str],
     bcc_list: List[str] | None = None,
+    page_margin: str = "normal",
 ) -> Tuple[MIMEMultipart, bytes, str, str]:
     """Build an RFC-5322 compliant plain-text MIME email with PDF offer letter attached."""
     link_value = portal_url if include_confirmation_link else ""
@@ -601,7 +602,11 @@ def _build_offer_email(
     is_completion_mail = "completion letter" in (subject or "").lower()
     file_prefix = "Completion_Letter" if is_completion_mail else "Offer_Letter"
     pdf_filename = f"{file_prefix}_{safe_name}.pdf"
-    pdf_bytes = html_to_pdf_bytes(rendered_html, title=f"{file_prefix.replace('_', ' ')} - {candidate_name or 'Candidate'}")
+    pdf_bytes = html_to_pdf_bytes(
+        rendered_html,
+        title=f"{file_prefix.replace('_', ' ')} - {candidate_name or 'Candidate'}",
+        page_margin=page_margin,
+    )
     pdf_part = MIMEApplication(pdf_bytes, _subtype="pdf")
     pdf_part.add_header("Content-Disposition", "attachment", filename=pdf_filename)
     msg.attach(pdf_part)
@@ -2713,6 +2718,7 @@ def api_send_offer():
         include_confirmation_link=include_confirmation_link,
         cc_list=cc_list,
         bcc_list=bcc_list,
+        page_margin=(data.get("page_margin") or "normal").strip().lower(),
     )
 
     envelope_from = smtp_cfg["username"] if "@" in smtp_cfg["username"] else smtp_cfg["from_email"]
@@ -3667,11 +3673,11 @@ BUILTIN_OFFER_TEMPLATES_SEED = [
         "name": "Completion Letter (Sanskruti & Hari Sir)",
         "scope": "offer",
         "category": "completion",
-        "subject": "Completion Letter - {{company_name}} {{department}} Program",
+        "subject": "Completion Letter - {{company_name}} {{department}}",
         "body": "\n".join([
             "Dear {{greeting_name}},",
             "",
-            "Congratulations on successfully completing your six-month term as a {{role_title}} in the {{company_name}} {{department}} Program!",
+            "Congratulations on successfully completing your six-month term as a {{role_title}} in the {{company_name}} {{department}}!",
             "",
             "Thank you for your dedication, leadership, and meaningful contributions toward driving student engagement, promoting technical initiatives, and growing the developer community at {{institution}}.",
             "",

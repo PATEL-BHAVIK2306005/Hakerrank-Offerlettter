@@ -33,10 +33,21 @@ _LOCK = threading.RLock()
 
 def get_storage_dir() -> Path:
     raw = os.getenv("DOCS_STORAGE_DIR", "").strip()
-    base = Path(raw) if raw else (Path(__file__).resolve().parent / "data" / "docs")
-    base.mkdir(parents=True, exist_ok=True)
-    (base / "files").mkdir(parents=True, exist_ok=True)
-    return base
+    if raw:
+        base = Path(raw)
+    elif os.getenv("VERCEL") or os.getenv("VERCEL_ENV"):
+        base = Path("/tmp") / "offer-studio-docs"
+    else:
+        base = Path(__file__).resolve().parent / "data" / "docs"
+    try:
+        base.mkdir(parents=True, exist_ok=True)
+        (base / "files").mkdir(parents=True, exist_ok=True)
+        return base
+    except OSError:
+        fallback = Path("/tmp") / "offer-studio-docs"
+        fallback.mkdir(parents=True, exist_ok=True)
+        (fallback / "files").mkdir(parents=True, exist_ok=True)
+        return fallback
 
 
 def _index_path() -> Path:

@@ -153,9 +153,9 @@
       <p style="text-align: center; margin: 12px 0 22px; font-size: 16px;"><strong><u>HackerRank Campus Crew Program Completion Letter</u></strong></p>
       <p style="margin: 0 0 12px;"><strong>Date:</strong> {{offer_date}}</p>
       <p style="margin: 0 0 12px;">To Whom It May Concern,</p>
-      <p style="margin: 0 0 12px; line-height: 1.55;">This letter certifies that <strong>{{candidate_name}}</strong> successfully completed a six-month term as a <strong>{{role_title}}</strong> in the <strong>{{company_name}} {{department}} Program</strong> from May to October.</p>
+      <p style="margin: 0 0 12px; line-height: 1.55;">This letter certifies that <strong>{{candidate_name}}</strong> successfully completed a six-month term as a <strong>{{role_title}}</strong> in the <strong>{{company_name}} {{department}}</strong> from May to October.</p>
       <p style="margin: 0 0 12px; line-height: 1.55;">During the program, <strong>{{greeting_name}}</strong> supported {{company_name}}'s presence within their campus community by driving student engagement, promoting technical initiatives, and contributing to the growth of the local developer ecosystem.</p>
-      <p style="margin: 0 0 12px; line-height: 1.55;">The {{company_name}} {{department}} Program is a student ambassador program. Participation is voluntary and does not constitute employment, an internship, or any employer-employee relationship with {{company_name}}. Any merchandise or platform access provided during the program were offered as program perks and do not constitute wages or compensation. This letter recognizes successful completion of the program and should not be interpreted as an employment or work experience certificate.</p>
+      <p style="margin: 0 0 12px; line-height: 1.55;">The {{company_name}} {{department}} is a student ambassador program. Participation is voluntary and does not constitute employment, an internship, or any employer-employee relationship with {{company_name}}. Any merchandise or platform access provided during the program were offered as program perks and do not constitute wages or compensation. This letter recognizes successful completion of the program and should not be interpreted as an employment or work experience certificate.</p>
       <p style="margin: 0 0 24px; line-height: 1.55;">We thank <strong>{{greeting_name}}</strong> for their contributions and wish them continued success in their future endeavors.</p>
       <p style="text-align: left; margin: 0 0 4px;"><img src="/static/img/harishankaran-signature.png" width="185" alt="Harishankaran Karunanidhi Signature" style="width: 185px; height: auto;" /></p>
       <p style="text-align: left; margin: 0; line-height: 1.4;"><strong>Harishankaran Karunanidhi</strong><br>CTO &amp; Co-Founder<br>HackerRank</p>
@@ -1613,11 +1613,11 @@
     });
   });
 
-  const COMPLETION_EMAIL_SUBJECT = "Completion Letter - {{company_name}} {{department}} Program";
+  const COMPLETION_EMAIL_SUBJECT = "Completion Letter - {{company_name}} {{department}}";
   const COMPLETION_EMAIL_BODY = [
     "Dear {{greeting_name}},",
     "",
-    "Congratulations on successfully completing your six-month term as a {{role_title}} in the {{company_name}} {{department}} Program!",
+    "Congratulations on successfully completing your six-month term as a {{role_title}} in the {{company_name}} {{department}}!",
     "",
     "Thank you for your dedication, leadership, and meaningful contributions toward driving student engagement, promoting technical initiatives, and growing the developer community at {{institution}}.",
     "",
@@ -1831,6 +1831,7 @@
           bcc_self: sendBccSelf.checked,
           attach_pdf: true,
           attach_docx: false,
+          page_margin: document.getElementById("pageMarginSelect")?.value || "normal",
           smtp: collectSmtpForm(false),
         }),
       });

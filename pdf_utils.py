@@ -121,6 +121,33 @@ def _parse_indent_mm(css: Dict[str, str]) -> float:
     return 0.0
 
 
+def _px_to_mm(val: str) -> float:
+    m = re.match(r"^(\d+(?:\.\d+)?)\s*px$", (val or "").strip().lower())
+    if m:
+        return max(0.0, min(18.0, float(m.group(1)) * 0.264583))
+    return 0.0
+
+
+def _parse_vertical_margins_mm(css: Dict[str, str]) -> Tuple[Optional[float], Optional[float]]:
+    mt: Optional[float] = None
+    mb: Optional[float] = None
+    shorthand = (css.get("margin") or "").strip()
+    if shorthand:
+        parts = shorthand.split()
+        if len(parts) == 1:
+            mt = mb = _px_to_mm(parts[0])
+        elif len(parts) == 2:
+            mt = mb = _px_to_mm(parts[0])
+        elif len(parts) >= 3:
+            mt = _px_to_mm(parts[0])
+            mb = _px_to_mm(parts[2])
+    if "margin-top" in css:
+        mt = _px_to_mm(css["margin-top"])
+    if "margin-bottom" in css:
+        mb = _px_to_mm(css["margin-bottom"])
+    return mt, mb
+
+
 class _HTMLToPdfBlocks(HTMLParser):
     def __init__(self) -> None:
         super().__init__(convert_charrefs=True)
@@ -203,11 +230,13 @@ class _HTMLToPdfBlocks(HTMLParser):
             align = None
         blk_lh = _parse_line_height(css.get("line-height"))
         blk_indent = _parse_indent_mm(css)
+        blk_mt, blk_mb = _parse_vertical_margins_mm(css)
         if tag == "blockquote" and blk_indent <= 0.0:
             blk_indent = 10.0
 
-        elif tag == "img":
+        if tag == "img":
             parent_align = self._current_block.get("align") if self._current_block else None
+            parent_mb = self._current_block.get("margin_bottom_mm") if self._current_block else None
             if self._in_cell and self._current_block is not None:
                 self._current_block.setdefault("images", []).append(
                     {
@@ -223,17 +252,18 @@ class _HTMLToPdfBlocks(HTMLParser):
                     "src": attr_map.get("src", ""),
                     "width": css.get("width") or attr_map.get("width") or "",
                     "align": align or parent_align or "left",
+                    "margin_bottom_mm": parent_mb,
                 }
             )
             return
 
         if tag in ("h1", "h2", "h3"):
             self._flush_block()
-            self._current_block = {"kind": tag, "align": align, "line_height": blk_lh, "indent_mm": blk_indent, "runs": []}
+            self._current_block = {"kind": tag, "align": align, "line_height": blk_lh, "indent_mm": blk_indent, "margin_top_mm": blk_mt, "margin_bottom_mm": blk_mb, "runs": []}
         elif tag in ("p", "div", "blockquote"):
             if not self._in_cell:
                 self._flush_block()
-                self._current_block = {"kind": "p", "align": align, "line_height": blk_lh, "indent_mm": blk_indent, "runs": []}
+                self._current_block = {"kind": "p", "align": align, "line_height": blk_lh, "indent_mm": blk_indent, "margin_top_mm": blk_mt, "margin_bottom_mm": blk_mb, "runs": []}
             elif self._current_block is not None:
                 if align:
                     self._current_block["align"] = align
@@ -256,6 +286,8 @@ class _HTMLToPdfBlocks(HTMLParser):
                 "align": align,
                 "line_height": blk_lh,
                 "indent_mm": blk_indent,
+                "margin_top_mm": blk_mt,
+                "margin_bottom_mm": blk_mb,
                 "runs": [],
             }
         elif tag == "br":
@@ -551,7 +583,8 @@ def html_to_pdf_bytes(
                     elif align == "right":
                         x = pdf.w - pdf.r_margin - req_w_mm
                     pdf.image(img_stream, x=x, y=pdf.get_y(), w=req_w_mm)
-                    pdf.set_y(pdf.get_y() + img_h_mm + 2.5)
+                    img_mb = block.get("margin_bottom_mm")
+                    pdf.set_y(pdf.get_y() + img_h_mm + (float(img_mb) if img_mb is not None else 2.5))
                 except Exception:
                     pass
             continue
@@ -650,22 +683,25 @@ def html_to_pdf_bytes(
             continue
 
         consecutive_blanks = 0
-        lh_mult = (float(blk_lh) / 1.45) if blk_lh else 1.0
+        lh_val = float(blk_lh) if blk_lh else 1.45
+        mt_mm = block.get("margin_top_mm")
+        mb_mm = block.get("margin_bottom_mm")
+        eff_lh = round(3.85 * lh_val, 2)  # exact visual match to CSS line-height on 10.5pt Calibri
 
         if kind == "h1":
-            pdf.ln(1.2)
-            _render_runs_line(pdf, runs, 18.0, True, (15, 23, 42), align, round(7.4 * lh_mult, 2))
-            pdf.ln(1.2)
+            pdf.ln(float(mt_mm) if mt_mm is not None else 1.2)
+            _render_runs_line(pdf, runs, 18.0, True, (15, 23, 42), align, round(5.2 * lh_val, 2))
+            pdf.ln(float(mb_mm) if mb_mm is not None else 1.6)
         elif kind == "h2":
-            pdf.ln(1.6)
-            _render_runs_line(pdf, runs, 13.5, True, (30, 58, 138), align, round(6.2 * lh_mult, 2))
-            pdf.ln(0.8)
+            pdf.ln(float(mt_mm) if mt_mm is not None else 1.6)
+            _render_runs_line(pdf, runs, 13.5, True, (30, 58, 138), align, round(4.4 * lh_val, 2))
+            pdf.ln(float(mb_mm) if mb_mm is not None else 1.0)
         elif kind == "h3":
-            pdf.ln(1.2)
-            _render_runs_line(pdf, runs, 11.5, True, (51, 65, 85), align, round(5.5 * lh_mult, 2))
-            pdf.ln(0.4)
+            pdf.ln(float(mt_mm) if mt_mm is not None else 1.2)
+            _render_runs_line(pdf, runs, 11.5, True, (51, 65, 85), align, round(4.0 * lh_val, 2))
+            pdf.ln(float(mb_mm) if mb_mm is not None else 0.6)
         elif kind in ("li_ul", "li_ol"):
-            row_lh = round(5.3 * lh_mult, 2)
+            row_lh = eff_lh
             if pdf.get_y() + row_lh + 1.0 > pdf.h - pdf.b_margin:
                 pdf.add_page()
             saved_l = pdf.l_margin
@@ -684,9 +720,11 @@ def html_to_pdf_bytes(
             pdf.set_x(base_l + 9.0)
             _render_runs_line(pdf, runs, 10.5, False, (30, 41, 59), "left", row_lh)
             pdf.set_left_margin(saved_l)
-            pdf.ln(0.5)
+            pdf.ln(float(mb_mm) if mb_mm is not None else 0.8)
         else:
-            row_lh = round(5.3 * lh_mult, 2)
+            if mt_mm is not None and float(mt_mm) > 0:
+                pdf.ln(float(mt_mm))
+            row_lh = eff_lh
             saved_l = pdf.l_margin
             if blk_indent > 0:
                 pdf.set_left_margin(saved_l + blk_indent)
@@ -694,7 +732,7 @@ def html_to_pdf_bytes(
             _render_runs_line(pdf, runs, 10.5, False, (30, 41, 59), align, row_lh)
             if blk_indent > 0:
                 pdf.set_left_margin(saved_l)
-            pdf.ln(1.3)
+            pdf.ln(float(mb_mm) if mb_mm is not None else 2.2)
 
     out = pdf.output()
     return bytes(out) if isinstance(out, (bytes, bytearray)) else out.encode("latin-1")
